@@ -133,7 +133,7 @@ if(!clientMode){
  }));
 }else{
  var store=new Store<ClientData>(Path.Combine(root,"client.json"));
- var http=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false}){Timeout=TimeSpan.FromSeconds(4)};
+ var http=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseProxy=false}){Timeout=TimeSpan.FromSeconds(4)};
  var gate=new SemaphoreSlim(1,1);bool online=false;
  async Task<T?> Remote<T>(ClientData d,string path,HttpMethod method,object? body=null,Action<HttpStatusCode>? status=null){
   using var req=new HttpRequestMessage(method,d.Master.TrimEnd('/')+"/api/device/"+path);req.Headers.Add("X-Room",d.Room);req.Headers.Add("X-Device-Key",d.Key);if(body!=null)req.Content=JsonContent.Create(body);
@@ -142,8 +142,9 @@ if(!clientMode){
  app.MapGet("/",()=>Results.Redirect("/guest.html"));
  app.MapGet("/api/client/state",()=>store.Read(d=>new{paired=d.Key!="",d.Room,online,d.Theme,d.Active,d.Stage,d.Captured,d.NextCapture,d.Error,packages=Rules.Packages(d.Theme),sample=File.Exists(Path.Combine(root,"sample.jpg"))}));
  app.MapGet("/api/client/qr",()=>store.Read<IResult>(d=>d.Active is {State:"Pending"} o?Results.File(DemoPayments.Qr(o),"image/png"):Results.NotFound()));
- app.MapGet("/api/client/photo/{name}",(string name)=>store.Read<IResult>(d=>{
-  if(d.Active==null||!System.Text.RegularExpressions.Regex.IsMatch(name,"^(photo-[1-4]|print)\\.jpg$"))return Results.NotFound();
+ app.MapGet("/api/client/photo/{name}",(string name,HttpContext c)=>store.Read<IResult>(d=>{
+  var requestedOrder=c.Request.Query["order"].ToString();
+  if(d.Active==null||(requestedOrder!=""&&requestedOrder!=d.Active.Id)||!System.Text.RegularExpressions.Regex.IsMatch(name,"^(photo-[1-4]|print)\\.jpg$"))return Results.NotFound();
   var file=Path.Combine(DemoCamera.Folder(root,d.Active.Id),name);return File.Exists(file)?Results.File(file,"image/jpeg"):Results.NotFound();
  }));
  app.MapPost("/api/client/sample",async(HttpContext c)=>{
@@ -168,6 +169,17 @@ if(!clientMode){
    store.Write(d=>{d.Master=candidate.Master;d.Room=x.Room;d.Key=x.Key;d.Theme=theme;return true;});online=true;return Results.Ok();
   }finally{gate.Release();}
  });
+ async Task<IResult> ReconcileCreating(ClientData d){
+  if(d.Active is not {State:"Creating"} active)return Results.Conflict();
+  HttpStatusCode? status=null;
+  var o=await Remote<Order>(d,"orders",HttpMethod.Post,new OrderRequest(active.Id,active.Version,active.PackageId),code=>status=code);
+  if(o!=null){store.Write(s=>{s.Active=o;s.Error="";return true;});return Results.Ok();}
+  if(status==HttpStatusCode.Conflict||status==HttpStatusCode.BadRequest){
+   store.Write(s=>{s.Active=null;s.Stage="Idle";s.Error="Refresh configuration or check active order at Master";return true;});
+   return Results.Conflict(new{error="Refresh configuration or check active order at Master"});
+  }
+  return Results.StatusCode(503);
+ }
  app.MapPost("/api/client/start",async(StartRequest x)=>{
   await gate.WaitAsync();try{
    var d=store.Read(d=>d);if(d.Key=="")return Results.Conflict();
@@ -176,12 +188,8 @@ if(!clientMode){
     var pack=Rules.Packages(d.Theme).FirstOrDefault(p=>p.Id==x.PackageId);if(pack==null)return Results.BadRequest();
     d=store.Write(s=>{s.Active=new Order{Id=Guid.NewGuid().ToString(),Room=s.Room,PackageId=pack.Id,Price=pack.Price,Version=s.Theme.Version,Snapshot=s.Theme with{Price=pack.Price,Shots=pack.Shots},State="Creating"};s.Stage="Waiting";s.Captured=0;s.Error="";return s;});
    }
-   if(d.Active!.State=="Creating"){
-    HttpStatusCode? status=null;
-    var o=await Remote<Order>(d,"orders",HttpMethod.Post,new OrderRequest(d.Active.Id,d.Active.Version,d.Active.PackageId),code=>status=code);
-    if(o==null){if(status==HttpStatusCode.Conflict||status==HttpStatusCode.BadRequest){store.Write(x=>{x.Active=null;x.Stage="Idle";return true;});return Results.Conflict(new{error="Refresh configuration or check active order at Master"});}return Results.StatusCode(503);}
-    store.Write(s=>{s.Active=o;return true;});
-   }
+   if(d.Active!.State=="Creating")return await ReconcileCreating(d);
+
    return Results.Ok();
   }finally{gate.Release();}
  });
@@ -233,6 +241,7 @@ if(!clientMode){
     var d=store.Read(d=>d);if(d.Key!=""){
      var theme=await Remote<GuestTheme>(d,"heartbeat",HttpMethod.Post,new Heartbeat(d.Stage,d.Theme.Version));online=theme!=null;
      if(theme!=null&&d.Stage=="Idle"&&theme.Version!=d.Theme.Version)store.Write(s=>{s.Theme=theme;return true;});
+     if(theme!=null&&d.Active?.State=="Creating"){await ReconcileCreating(d);d=store.Read(s=>s);}
      if(d.Active is {} active&&active.State=="Pending"){var o=await Remote<Order>(d,"orders/"+active.Id,HttpMethod.Get);if(o!=null)store.Write(s=>{s.Active=o;return true;});}
      if(d.Active is {} final&&d.Stage=="Finishing"){var o=await Remote<Order>(d,"orders/"+final.Id+"/complete",HttpMethod.Post);if(o?.State=="Completed")store.Write(s=>{s.Active=null;s.Stage="Idle";s.Captured=0;s.Error="";return true;});}
     }

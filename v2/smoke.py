@@ -1,5 +1,5 @@
 """Integration test against published Windows executables, two independent clients."""
-import os, subprocess, tempfile, time, json, urllib.request, urllib.error, http.cookiejar
+import os, subprocess, tempfile, time, json, urllib.request, urllib.error, http.cookiejar, sqlite3
 from pathlib import Path
 def request(port,path,data=None,client=None,expected=200):
     req=urllib.request.Request(f'http://127.0.0.1:{port}'+path,data=None if data is None else json.dumps(data).encode(),headers={'Content-Type':'application/json'})
@@ -23,15 +23,34 @@ with tempfile.TemporaryDirectory() as tmp:
         role='master' if name=='master' else 'client'
         exe=Path('out')/role/('DeoTisBooth-'+role.capitalize()+'.exe')
         env=dict(os.environ,DEOTIS_MODE=role,DEOTIS_PORT=str(port),DEOTIS_DATA=str(Path(tmp)/name),DEOTIS_NO_BROWSER='1')
-        ps.append(subprocess.Popen([str(exe.resolve())],env=env))
+        p=subprocess.Popen([str(exe.resolve())],env=env)
+        ps.append(p)
+        return p
+    def stop(p):
+        p.terminate()
+        p.wait(timeout=15)
+        ps.remove(p)
+    def snapshot(name):
+        db=Path(tmp)/name/('master.sqlite3' if name=='master' else 'client.sqlite3')
+        with sqlite3.connect(str(db),timeout=10) as con:
+            assert con.execute('PRAGMA user_version').fetchone()[0]==1
+            assert con.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
+            return json.loads(con.execute('SELECT payload FROM app_state WHERE id=1').fetchone()[0])
     try:
-        launch('master',5080);launch('client1',5081);launch('client2',5082)
+        legacy=Path(tmp)/'master'/'master.json'
+        legacy.parent.mkdir()
+        legacy.write_text(json.dumps({'rooms':[{'id':'01','name':'Imported room'},{'id':'02'}]}),encoding='utf-8')
+        original=legacy.read_bytes()
+        master=launch('master',5080);client1=launch('client1',5081);launch('client2',5082)
         wait(lambda:request(5080,'/api/auth/status') is not None)
         for p in [5081,5082]:wait(lambda p=p:request(p,'/api/client/state') is not None)
         request(5080,'/api/admin/state',expected=403)
         admin=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
         request(5080,'/api/auth/login',{'password':'test-only-passphrase'},admin)
         rooms=request(5080,'/api/admin/state',client=admin)['rooms']
+        assert rooms[0]['name']=='Imported room'
+        assert legacy.read_bytes()==original
+        assert snapshot('master')['rooms'][0]['name']=='Imported room'
         for i,r in enumerate(rooms):request(5081+i,'/api/client/pair',{'master':'http://127.0.0.1:5080','room':r['id'],'key':r['key']})
         def publish(target,title,price):
             request(5080,'/api/admin/publish',{'target':target,'title':title,'background':'#ffffff','image':'','seconds':1,'shots':1,'price':price},admin)
@@ -48,6 +67,18 @@ with tempfile.TemporaryDirectory() as tmp:
         request(5080,'/api/admin/demo-payment/'+oid,{'scenario':'valid'},admin)
         request(5080,'/api/admin/demo-payment/'+oid,{'scenario':'duplicate'},admin)
         wait(lambda:request(5081,'/api/client/state')['active']['state']=='Authorized')
+        # Simulate hard process exits after authorization and before capture.
+        stop(client1)
+        stop(master)
+        assert snapshot('client1')['active']['id']==oid
+        assert snapshot('master')['orders'][0]['state']=='Authorized'
+        master=launch('master',5080);client1=launch('client1',5081)
+        wait(lambda:request(5080,'/api/auth/status') is not None)
+        request(5080,'/api/auth/login',{'password':'test-only-passphrase'},admin)
+        wait(lambda:request(5081,'/api/client/state')['online'])
+        recovered=request(5081,'/api/client/state')
+        assert recovered['active']['id']==oid and recovered['active']['state']=='Authorized'
+        assert legacy.read_bytes()==original
         request(5081,'/api/client/capture',{})
         publish('all','Next version',0)
         wait(lambda:request(5082,'/api/client/state')['theme']['version']==3)
@@ -100,6 +131,8 @@ with tempfile.TemporaryDirectory() as tmp:
         snapshot=request(5080,'/api/admin/state',client=admin)
         assert any(r['id']=='03' and not r['enabled'] and r['name']=='Studio 03' for r in snapshot['rooms'])
         assert any(o['room']=='03' and o['state']=='Completed' for o in snapshot['orders'])
+        assert snapshot('master')['orders'][-1]['state']=='Completed'
+        print('PASS: legacy JSON migration, SQLite integrity and authorized session recovery after restart')
         print('PASS: dynamic third room, inherited default, isolated publish, archive guard and preserved order history')
         print('PASS: admin authorization, 2 room pairing, config publish, paid demo gate, duplicate confirmation, deferred config, free order and completion')
     finally:

@@ -11,3 +11,6 @@ SQLite migration and process-safe storage; secure one-use pairing, TLS and ident
 
 ## Baseline and new tests
 Existing Windows CI publishes both server/desktop packages and runs smoke.py. G1a adds unauthorized creation, duplicate ID, third client, per-room publishing, active-session archive guard and historical order preservation. New CI result is pending until the workflow completes. No local Windows hardware verification.
+
+## G1b — SQLite storage and recovery (Preview 5)
+Adds Microsoft.Data.Sqlite WAL with synchronous FULL, transactional snapshot writes, legacy JSON import without overwriting the old file, data-folder process lease, schema check, and retry of in-flight order creation using its durable UUID. Regression checks include legacy import and restart of both Master and Client after a verified demo payment. This is a transitional snapshot schema, NOT the final normalized domain/ledger schema. A JSON-only downgrade is unsafe after any SQLite writes. The long-key HTTP LAN transport remains demo-only. CI not yet confirmed. G1 security/discovery, SignalR, per-field overrides, kiosk and normalized data still outstanding; G2–G6 not accepted.
