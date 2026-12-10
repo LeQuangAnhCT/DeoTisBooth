@@ -132,6 +132,24 @@ with tempfile.TemporaryDirectory() as tmp:
         assert any(r['id']=='03' and not r['enabled'] and r['name']=='Studio 03' for r in snapshot['rooms'])
         assert any(o['room']=='03' and o['state']=='Completed' for o in snapshot['orders'])
         assert snapshot('master')['orders'][-1]['state']=='Completed'
+        # New room pairs through pinned HTTPS, not through its old long key.
+        request(5080,'/api/admin/rooms',{'id':'04','name':'Secure room'},admin)
+        before=next(r for r in request(5080,'/api/admin/state',client=admin)['rooms'] if r['id']=='04')
+        code=request(5080,'/api/admin/rooms/04/pair-code',{},admin)
+        launch('client4',5084)
+        wait(lambda:request(5084,'/api/client/state') is not None)
+        body={'master':'https://127.0.0.1:'+str(code['port']),'room':'04','code':code['code'],'fingerprint':code['fingerprint']}
+        wrong=dict(body,fingerprint='0'*64)
+        request(5084,'/api/client/pair-secure',wrong,expected=503)
+        request(5084,'/api/client/pair-secure',body)
+        wait(lambda:request(5084,'/api/client/state')['online'])
+        assert request(5084,'/api/client/state')['secure']
+        launch('client5',5085)
+        wait(lambda:request(5085,'/api/client/state') is not None)
+        request(5085,'/api/client/pair-secure',body,expected=403)
+        request(5085,'/api/client/pair',{'master':'http://127.0.0.1:5080','room':'04','key':before['key']},expected=503)
+        request(5080,'/api/admin/rooms/04/pair-code',{},admin,expected=409)
+        print('PASS: HTTPS fingerprint rejection, one-use code and old credential revocation')
         print('PASS: legacy JSON migration, SQLite integrity and authorized session recovery after restart')
         print('PASS: dynamic third room, inherited default, isolated publish, archive guard and preserved order history')
         print('PASS: admin authorization, 2 room pairing, config publish, paid demo gate, duplicate confirmation, deferred config, free order and completion')

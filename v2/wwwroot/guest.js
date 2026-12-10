@@ -1,4 +1,4 @@
-const $=id=>document.getElementById(id);let state=null,selected='basic',requesting=false,loading=false,lastQr='',lastPhotos='',lastResult='';
+const $=id=>document.getElementById(id);let state=null,selected='basic',requesting=false,loading=false,lastQr='',lastPhotos='',lastResult='',reconfigure=false;
 const money=n=>Number(n).toLocaleString('vi-VN')+' đ';
 async function api(path,body){const r=await fetch(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});if(!r.ok)throw Error('HTTP '+r.status);return r.json().catch(()=>null)}
 function show(id,yes){$(id).classList.toggle('hidden',!yes)}
@@ -6,8 +6,8 @@ function message(m){$('msg').textContent=m}
 async function run(path,body={}){if(requesting)return false;requesting=true;render();try{await api(path,body);message('');return true}catch(e){message('Chưa thực hiện được: '+e.message+' — kiểm tra kết nối hoặc trạng thái đơn.');return false}finally{requesting=false;await refresh()}}
 function render(){
  const s=state;if(!s)return;
- show('pair',!s.paired);show('flow',s.paired);$('status').textContent=s.paired?'PHÒNG '+s.room+' · '+(s.online?'MASTER ONLINE':'MASTER OFFLINE'):'CHƯA GHÉP NỐI';
- if(!s.paired)return;
+ show('pair',!s.paired||reconfigure);show('flow',s.paired&&!reconfigure);$('status').textContent=s.paired?'PHÒNG '+s.room+' · '+(s.online?'MASTER ONLINE':'MASTER OFFLINE'):'CHƯA GHÉP NỐI';
+ if(!s.paired||reconfigure)return;
  const o=s.active,t=o?.snapshot||s.theme,stage=s.stage,id=o?.id||'';
  $('title').textContent=t.title;$('guest').style.backgroundColor=t.background;$('guest').style.backgroundImage=t.image?'url("'+t.image+'")':'';
  const waiting=o?.state==='Pending',expired=o?.state==='Expired'||o?.state==='Cancelled',review=stage==='Review',capturing=stage==='Capturing',error=stage==='CaptureError';
@@ -38,7 +38,9 @@ function render(){
 }
 function tick(){if(!state||state.stage!=='Capturing'){$('count').textContent='';return;}const n=Math.ceil((Date.parse(state.nextCapture)-Date.now())/1000);$('count').textContent=n>0?n:'…';}
 async function refresh(){if(loading)return;loading=true;try{state=await api('/api/client/state');render()}catch(e){message(e.message)}finally{loading=false}}
-$('pairForm').onsubmit=e=>{e.preventDefault();run('/api/client/pair',{master:$('master').value,room:$('room').value,key:$('key').value}).then(ok=>{if(ok)$('key').value=''})};
+$('pairMode').onchange=()=>{const secure=$('pairMode').value==='secure';$('master').value=secure?'https://127.0.0.1:5443':'http://127.0.0.1:5080';$('key').minLength=secure?6:64;$('key').maxLength=secure?6:64;$('key').value='';show('fingerprintLabel',secure);$('fingerprint').required=secure;};
+$('rePair').onclick=()=>{if(!state?.active){reconfigure=true;$('room').value=state.room;$('pairMode').value='secure';$('pairMode').onchange();render()}};
+$('pairForm').onsubmit=e=>{e.preventDefault();const secure=$('pairMode').value==='secure';const data={master:$('master').value,room:$('room').value};run(secure?'/api/client/pair-secure':'/api/client/pair',secure?{...data,code:$('key').value,fingerprint:$('fingerprint').value.trim()}:{...data,key:$('key').value}).then(ok=>{if(ok){$('key').value='';reconfigure=false;refresh()}})};
 $('start').onclick=()=>run('/api/client/start',{packageId:selected});$('capture').onclick=()=>run('/api/client/capture');$('cancel').onclick=()=>run('/api/client/cancel');$('finish').onclick=()=>run('/api/client/finish');$('retry').onclick=()=>run('/api/client/retry-capture');
 $('sampleFile').onchange=async()=>{const f=$('sampleFile').files[0];if(!f)return;if(f.size>2000000){message('Ảnh tối đa 2 MB');return}try{const res=await fetch('/api/client/sample',{method:'POST',body:f});if(!res.ok)throw Error('HTTP '+res.status);message('Đã chọn ảnh demo');await refresh()}catch(e){message(e.message)}};
 $('sampleReset').onclick=()=>run('/api/client/sample/reset');

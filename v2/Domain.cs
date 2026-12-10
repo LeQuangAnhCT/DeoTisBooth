@@ -6,6 +6,9 @@ public record PublishRequest(string Target,string Title,string Background,string
 public record CreateRoomRequest(string Id,string Name);
 public record RenameRoomRequest(string Name);
 public record PairRequest(string Master,string Room,string Key);
+public record PairCodeRequest(string Room,string Code);
+public record SecurePairRequest(string Master,string Room,string Code,string Fingerprint);
+public record SecurePairResult(string Room,string Key,GuestTheme Theme);
 public record Heartbeat(string State,int AppliedVersion);
 public record OrderRequest(string Id,int Version,string PackageId="basic");
 public record StartRequest(string PackageId="basic");
@@ -17,6 +20,7 @@ public sealed class Room {
  public string Id {get;set;}="";
  public string Name {get;set;}="";
  public bool Enabled {get;set;}=true;
+ public bool SecureOnly {get;set;}
  public string Key {get;set;}=Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
  public GuestTheme Theme {get;set;}=new();
  public DateTimeOffset? Seen {get;set;}
@@ -47,6 +51,7 @@ public sealed class MasterData {
 }
 public sealed class ClientData {
  public string Master {get;set;}="";
+ public string Fingerprint {get;set;}="";
  public string Room {get;set;}="";
  public string Key {get;set;}="";
  public GuestTheme Theme {get;set;}=new();
