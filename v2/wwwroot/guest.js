@@ -15,7 +15,7 @@ function render(){
  show('pair',!s.paired||reconfigure);show('flow',s.paired&&!reconfigure);
  $('status').textContent=s.paired?'PHÒNG '+s.room+' · '+(offline?'MẤT KẾT NỐI':'SẴN SÀNG KẾT NỐI'):'THIẾT LẬP CLIENT';
  $('status').dataset.online=String(!offline&&s.paired);
- if(!s.paired||reconfigure)return;
+ if(!s.paired||reconfigure){syncPairMode();return;}
  $('title').textContent=t.title;$('guest').style.backgroundColor=t.background;$('guest').style.backgroundImage=t.image?'url("'+t.image+'")':'';
  const waiting=o?.state==='Pending',expired=o?.state==='Expired'||o?.state==='Cancelled',review=stage==='Review',delivery=stage==='Delivery'||stage==='Finishing',capturing=stage==='Capturing'||stage==='Retaking',error=stage==='CaptureError',frameSelection=o?.state==='Authorized'&&stage==='Waiting';
  document.body.dataset.stage=review?'studio':delivery?'delivery':capturing?'capture':frameSelection?'frame':waiting?'payment':!o?'idle':'other';
@@ -39,9 +39,38 @@ function tick(){if(!state)return;const o=state.active;if(o?.state==='Pending'){c
 let refreshPending=false;
 async function refresh(force=false){if(loading){refreshPending=refreshPending||force;return}loading=true;try{state=await api('/api/client/state');localFailure=false;render()}catch(e){localFailure=true;if(state)render();message(e.message)}finally{loading=false;if(refreshPending){refreshPending=false;queueMicrotask(()=>refresh(true))}}}
 $('begin').onclick=()=>{choosing=true;render()};$('backWelcome').onclick=()=>{choosing=false;render()};
-$('pairMode').onchange=()=>{const secure=$('pairMode').value==='secure';$('master').value=secure?'https://127.0.0.1:5443':'http://127.0.0.1:5080';$('key').minLength=secure?6:64;$('key').maxLength=secure?6:64;$('key').value='';show('fingerprintLabel',secure);$('fingerprint').required=secure};
-$('rePair').onclick=()=>{if(!state?.active){reconfigure=true;$('room').value=state.room;$('pairMode').value='secure';$('pairMode').onchange();render()}};
-$('pairForm').onsubmit=async e=>{e.preventDefault();const secure=$('pairMode').value==='secure';const data={master:$('master').value,room:$('room').value};if(await run(secure?'/api/client/pair-secure':'/api/client/pair',secure?{...data,code:$('key').value,fingerprint:$('fingerprint').value.trim()}:{...data,key:$('key').value})){reconfigure=false;$('key').value='';await refresh(true)}};
+let previousPairMode='secure';
+function syncPairMode(){
+ const secure=$('pairMode').value==='secure';
+ const mode=secure?'secure':'legacy';
+ if(mode!==previousPairMode){
+  const oldDefault=previousPairMode==='secure'?'https://127.0.0.1:5443':'http://127.0.0.1:5080';
+  if($('master').value===oldDefault)$('master').value=secure?'https://127.0.0.1:5443':'http://127.0.0.1:5080';
+  $('key').value='';previousPairMode=mode;
+ }
+ // Keep the maximum at 64 in both modes. Validate exact format explicitly
+ // at submission, rather than silently truncating a pasted credential.
+ $('key').maxLength=64;$('key').inputMode=secure?'numeric':'text';
+ $('pairKeyLabel').textContent=secure?'Mã ghép nối 6 số':'Khóa Demo 64 ký tự';
+ $('pairHint').textContent=secure?'Nhập mã và fingerprint từ Master.':'Chỉ dùng khi thử nghiệm localhost.';
+ show('fingerprintLabel',secure);
+ $('fingerprint').required=secure;$('fingerprint').disabled=!secure;
+}
+$('pairMode').addEventListener('input',syncPairMode);
+$('pairMode').addEventListener('change',syncPairMode);
+syncPairMode();
+$('rePair').onclick=()=>{if(!state?.active){reconfigure=true;$('room').value=state.room;$('pairMode').value='secure';syncPairMode();render()}};
+$('pairForm').onsubmit=async e=>{
+ e.preventDefault();if(requesting)return;
+ const secure=$('pairMode').value==='secure',key=$('key').value.trim(),fingerprint=$('fingerprint').value.trim();
+ const data={master:$('master').value.trim(),room:$('room').value.trim()};
+ if(!/^[0-9]{2,12}$/.test(data.room)){message('Mã phòng phải có 2–12 chữ số.');return}
+ if(!data.master.startsWith(secure?'https://':'http://')){message('Địa chỉ Master không đúng phương thức kết nối.');return}
+ if(secure&&!/^[0-9]{6}$/.test(key)){message('Nhập đúng 6 chữ số.');return}
+ if(!secure&&!/^[0-9a-f]{64}$/i.test(key)){message('Nhập đủ khóa Demo 64 ký tự.');return}
+ if(secure&&!/^[0-9a-f]{64}$/i.test(fingerprint)){message('Nhập đủ fingerprint SHA-256 (64 ký tự).');return}
+ if(await run(secure?'/api/client/pair-secure':'/api/client/pair',secure?{...data,code:key,fingerprint}:{...data,key})){reconfigure=false;$('key').value='';await refresh(true)}
+};
 $('start').onclick=()=>run('/api/client/start',{packageId:selected});
 $('capture').onclick=()=>run('/api/client/capture');$('cancel').onclick=async()=>{if(await askDialog('Hủy đơn chưa thanh toán?','Master sẽ kiểm tra giao dịch trước khi cho quay lại.'))run('/api/client/cancel')};
 $('finish').onclick=async()=>{if(state?.stage==='Finishing'||await askDialog('Kết thúc phiên?','Hãy tải ảnh đã chọn trước khi kết thúc. Bản Demo chưa có QR nhận ảnh sau phiên.',{confirmText:'Hoàn tất'}))run('/api/client/finish')};$('retry').onclick=()=>run('/api/client/retry-capture');

@@ -29,3 +29,6 @@ Adds room/session-scoped Master/Guest chat with bounded messages and idempotent 
 
 ## UI stabilization — Preview 10
 Real Guest journey and six-tab Design Studio, draft and checkout guards, maintenance on Master loss, Admin polling/modal corrections, responsive Luxury Light UI. Added FRONTEND-COVERAGE.md and browser regression in CI. Backend gaps remain; no live commercial claim. Browser CI result pending.
+
+### Preview 10 pairing UI hotfix
+CI 48640518393 compiled both backends and passed API smoke, but Chromium failed before pairing submission: Demo credential was truncated to six characters and fingerprint stayed visible. Keep 64-character capacity, explicitly validate mode-specific format on submit, synchronize mode on input/change/render, and assert visible mode state and successful pair POST in UI regression. New CI pending.

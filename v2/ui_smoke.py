@@ -57,9 +57,14 @@ with tempfile.TemporaryDirectory() as root:
             guest.goto("http://127.0.0.1:5181/guest.html")
             expect(guest.locator("#pair")).to_be_visible()
             guest.locator("#pairMode").select_option("legacy")
+            expect(guest.locator("#fingerprintLabel")).to_be_hidden()
+            expect(guest.locator("#key")).to_have_attribute("maxlength","64")
             guest.locator("#master").fill("http://127.0.0.1:5180")
             guest.locator("#key").fill(key)
-            guest.locator("#pairForm button").click()
+            assert len(guest.locator("#key").input_value())==64, "Demo credential truncated"
+            with guest.expect_response(lambda r: r.url.endswith("/api/client/pair") and r.request.method=="POST") as paired:
+                guest.locator("#pairForm button").click()
+            assert paired.value.ok, f"Pair request returned {paired.value.status}"
             expect(guest.locator("#begin")).to_be_visible(timeout=20000)
             guest.locator("#begin").click()
             expect(guest.locator("#packages [data-package=basic]")).to_be_visible()
