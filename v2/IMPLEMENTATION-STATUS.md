@@ -26,3 +26,6 @@ Adds post-payment initial frame gate, demo capture 1–8, package slots/copies/d
 
 ## G5a / G6a — Support chat and encrypted database backup (Preview 9)
 Adds room/session-scoped Master/Guest chat with bounded messages and idempotent IDs, local guest context reset and Admin support counter. Adds manual portable encrypted SQLite online snapshot of Master database and offline fresh-folder restore CLI, with integrity and schema checks. This is not full image backup, automatic schedule, partial restore, portable device identity, Telegram, remote control, update manager or production installer. G5/G6 remain partial; CI pending. All stages now have demo work but acceptance gates remain open.
+
+## UI stabilization — Preview 10
+Real Guest journey and six-tab Design Studio, draft and checkout guards, maintenance on Master loss, Admin polling/modal corrections, responsive Luxury Light UI. Added FRONTEND-COVERAGE.md and browser regression in CI. Backend gaps remain; no live commercial claim. Browser CI result pending.

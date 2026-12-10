@@ -20,6 +20,12 @@ jobs:
         with:
           python-version: '3.12'
       - run: python v2/smoke.py
+      - name: Install Chromium browser test
+        run: |
+          python -m pip install playwright
+          python -m playwright install chromium
+      - name: Guest and Master browser journeys
+        run: python v2/ui_smoke.py
       - name: Publish both desktop apps
         shell: pwsh
         run: |
@@ -37,9 +43,9 @@ jobs:
           }
       - uses: actions/upload-artifact@v4
         with:
-          name: DeoTisBooth-Master-Desktop-Preview9
+          name: DeoTisBooth-Master-Desktop-Preview10
           path: out/gui-master/
       - uses: actions/upload-artifact@v4
         with:
-          name: DeoTisBooth-Client-Desktop-Preview9
+          name: DeoTisBooth-Client-Desktop-Preview10
           path: out/gui-client/

@@ -1,8 +1,9 @@
 let selectedTicket='',supportKey='',supportLoading=false;
+function resetSupportUI(){selectedTicket='';supportKey='';$('supportCount').textContent=''}
 async function refreshSupport(){
  if(!signed||supportLoading)return;supportLoading=true;
  try{
-  const tickets=await api('/api/admin/support');$('supportCount').textContent=tickets.filter(t=>t.state==='Open').length||'';
+  const epoch=adminEpoch;const tickets=await api('/api/admin/support');if(!signed||epoch!==adminEpoch)return;$('supportCount').textContent=tickets.filter(t=>t.state==='Open').length||'';
   const key=tickets.map(t=>t.id+':'+t.updated+':'+t.state).join('|')+selectedTicket;
   if(key===supportKey)return;supportKey=key;
   $('ticketList').replaceChildren(...tickets.map(t=>{const b=document.createElement('button');b.textContent='Phòng '+t.room+' · '+t.state+' · '+(t.orderId?t.orderId.slice(0,8):'Chưa có phiên');b.onclick=()=>{selectedTicket=t.id;supportKey='';refreshSupport()};return b}));
