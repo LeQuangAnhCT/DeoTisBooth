@@ -49,7 +49,7 @@ IResult Denied()=>Results.StatusCode(403);
 if(!clientMode){
  var store=new Store<MasterData>(Path.Combine(root,"master.json"));
  // Upgrade old preview orders without resetting configuration.
- store.Write(d=>{foreach(var room in d.Rooms){if(string.IsNullOrWhiteSpace(room.Name))room.Name="Phòng "+room.Id;}d.GlobalTheme??=new GuestTheme();foreach(var o in d.Orders.Where(o=>o.LinkId=="")){o.LinkId=Guid.NewGuid().ToString("N");if(o.State=="Pending")o.Expires=DateTimeOffset.UtcNow.AddMinutes(5);}return true;});
+ store.Write(d=>{d.GlobalTheme??=new GuestTheme();foreach(var room in d.Rooms){if(string.IsNullOrWhiteSpace(room.Name))room.Name="Phòng "+room.Id;room.Overrides??=Rules.Diff(room.Theme,d.GlobalTheme);}foreach(var o in d.Orders.Where(o=>o.LinkId=="")){o.LinkId=Guid.NewGuid().ToString("N");if(o.State=="Pending")o.Expires=DateTimeOffset.UtcNow.AddMinutes(5);}return true;});
  var attempts=new Queue<DateTimeOffset>();var authLock=new object();var pairing=new PairingCodes();
  app.MapGet("/",()=>Results.Redirect("/admin.html"));
  app.MapGet("/api/auth/status",(HttpContext c)=>new{setup=store.Read(d=>d.Hash==""),authenticated=Admin(c)});
@@ -69,13 +69,13 @@ if(!clientMode){
   }
  });
  app.MapPost("/api/auth/logout",(HttpContext c)=>{if(c.Request.Cookies.TryGetValue("dt_admin",out var token))sessions.TryRemove(token,out _);c.Response.Cookies.Delete("dt_admin");return Results.Ok();});
- app.MapGet("/api/admin/state",(HttpContext c)=>!Admin(c)?Denied():Results.Ok(store.Read(d=>new{rooms=d.Rooms.Select(r=>new{r.Id,r.Name,r.Enabled,r.SecureOnly,Key=r.SecureOnly?"":r.Key,r.State,online=r.Enabled&&Rules.Online(r),r.AppliedVersion,r.Theme}),orders=d.Orders.OrderByDescending(o=>o.Created).Take(100),paymentEvents=d.PaymentEvents.TakeLast(100).Reverse(),tls=new{port=tlsPort,fingerprint,legacyLan},total=d.Orders.Count(o=>o.State=="Completed")})));
+ app.MapGet("/api/admin/state",(HttpContext c)=>!Admin(c)?Denied():Results.Ok(store.Read(d=>new{rooms=d.Rooms.Select(r=>new{r.Id,r.Name,r.Enabled,r.SecureOnly,Key=r.SecureOnly?"":r.Key,r.State,online=r.Enabled&&Rules.Online(r),r.AppliedVersion,r.Theme,r.Overrides}),globalTheme=d.GlobalTheme,orders=d.Orders.OrderByDescending(o=>o.Created).Take(100),paymentEvents=d.PaymentEvents.TakeLast(100).Reverse(),tls=new{port=tlsPort,fingerprint,legacyLan},total=d.Orders.Count(o=>o.State=="Completed")})));
  app.MapPost("/api/admin/rooms",(CreateRoomRequest x,HttpContext c)=>{
   if(!Admin(c))return Denied();
   if(!Rules.ValidRoomId(x.Id)||!Rules.ValidRoomName(x.Name))return Results.BadRequest();
   return store.Write<IResult>(d=>{
    if(d.Rooms.Any(r=>r.Id==x.Id))return Results.Conflict(new{error="Room ID already exists"});
-   var r=new Room{Id=x.Id,Name=x.Name.Trim(),Theme=(d.GlobalTheme??new GuestTheme()) with{Version=1}};
+   var r=new Room{Id=x.Id,Name=x.Name.Trim(),Theme=(d.GlobalTheme??new GuestTheme()) with{Version=1},Overrides=new ThemeOverride()};
    d.Rooms.Add(r);return Results.Ok(new{r.Id,r.Name});
   });
  });
@@ -96,9 +96,47 @@ if(!clientMode){
   if(!Admin(c))return Denied();if(!Rules.ValidTheme(x)||x.Target!="all"&&!Rules.ValidRoomId(x.Target))return Results.BadRequest();
   return store.Write<IResult>(d=>{
    if(x.Target!="all"&&!d.Rooms.Any(r=>r.Id==x.Target&&r.Enabled))return Results.NotFound();
-   if(x.Target=="all")d.GlobalTheme=new(x.Title,x.Background,x.Image,x.Seconds,x.Shots,x.Price,(d.GlobalTheme?.Version??0)+1);
-   foreach(var r in d.Rooms.Where(r=>r.Enabled&&(x.Target=="all"||r.Id==x.Target)))r.Theme=new(x.Title,x.Background,x.Image,x.Seconds,x.Shots,x.Price,r.Theme.Version+1);
+   var global=d.GlobalTheme??new GuestTheme();
+   if(x.Target=="all"){
+    d.GlobalTheme=global with{Title=x.Title,Background=x.Background,Image=x.Image,Seconds=x.Seconds,Shots=x.Shots,Price=x.Price,Version=global.Version+1};
+    foreach(var r in d.Rooms.Where(r=>r.Enabled))r.Theme=Rules.Resolve(d.GlobalTheme,r.Overrides??new(),r.Theme.Version+1);
+   }else{
+    var r=d.Rooms.Single(r=>r.Id==x.Target&&r.Enabled);
+    var wanted=new GuestTheme(x.Title,x.Background,x.Image,x.Seconds,x.Shots,x.Price);
+    r.Overrides=Rules.Diff(wanted,global);r.Theme=Rules.Resolve(global,r.Overrides,r.Theme.Version+1);
+   }
    return Results.Ok(true);
+  });
+ });
+ app.MapPost("/api/admin/rooms/{id}/overrides",(string id,ThemeOverride x,HttpContext c)=>{
+  if(!Admin(c))return Denied();
+  return store.Write<IResult>(d=>{
+   var r=d.Rooms.Find(r=>r.Enabled&&r.Id==id);if(r==null)return Results.NotFound();
+   var effective=Rules.Resolve(d.GlobalTheme??new GuestTheme(),x,r.Theme.Version+1);
+   if(!Rules.ValidResolved(effective))return Results.BadRequest();
+   r.Overrides=x;r.Theme=effective;return Results.Ok(true);
+  });
+ });
+ app.MapPost("/api/admin/packages",(PackageCatalogRequest x,HttpContext c)=>{
+  if(!Admin(c))return Denied();if(!Rules.ValidCatalog(x.Packages))return Results.BadRequest();
+  return store.Write<IResult>(d=>{
+   var global=d.GlobalTheme??new GuestTheme();
+   d.GlobalTheme=global with{Catalog=x.Packages.Select(p=>p with{Name=p.Name.Trim()}).ToArray(),Version=global.Version+1};
+   foreach(var r in d.Rooms.Where(r=>r.Enabled))r.Theme=Rules.Resolve(d.GlobalTheme,r.Overrides??new(),r.Theme.Version+1);
+   return Results.Ok(true);
+  });
+ });
+ app.MapPost("/api/admin/demo-cash/{id}",(string id,DemoCashRequest x,HttpContext c)=>{
+  if(!Admin(c))return Denied();if(!x.Confirm||x.Amount<=0)return Results.BadRequest();
+  return store.Write<IResult>(d=>{
+   var o=d.Orders.Find(o=>o.Id==id);if(o==null)return Results.NotFound();
+   Rules.Expire(o);
+   if(o.Price!=x.Amount)return Results.StatusCode(422);
+   if(o.PaymentMethod=="DemoCash"&&(o.State=="Authorized"||o.State=="Completed"))return Results.Ok(new{outcome="Duplicate"});
+   if(o.State!="Pending")return Results.Conflict();
+   o.PaymentReference="cash-"+Guid.NewGuid().ToString("N");o.PaymentMethod="DemoCash";o.State="Authorized";
+   d.PaymentEvents.Add(new(o.PaymentReference,o.Id,o.Price,"DemoCashVerified","demo-cash",DateTimeOffset.UtcNow));
+   return Results.Ok(new{outcome="DemoCashVerified"});
   });
  });
  IResult ProcessWebhook(MasterData d,DemoWebhook e){var result=DemoPayments.Apply(d,e);return Results.Json(new{outcome=result.Outcome},statusCode:result.Code);}

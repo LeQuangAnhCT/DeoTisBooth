@@ -1,7 +1,10 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 namespace DeoTis;
-public record GuestTheme(string Title="Make a memory.",string Background="#FFFFFF",string Image="",int Seconds=3,int Shots=3,int Price=0,int Version=1);
+public record GuestTheme(string Title="Make a memory.",string Background="#FFFFFF",string Image="",int Seconds=3,int Shots=3,int Price=0,int Version=1,Package[]? Catalog=null);
+public record ThemeOverride(string? Title=null,string? Background=null,string? Image=null,int? Seconds=null,int? Shots=null,int? Price=null);
+public record PackageCatalogRequest(Package[] Packages);
+public record DemoCashRequest(int Amount,bool Confirm);
 public record PublishRequest(string Target,string Title,string Background,string Image,int Seconds,int Shots,int Price);
 public record CreateRoomRequest(string Id,string Name);
 public record RenameRoomRequest(string Name);
@@ -23,6 +26,7 @@ public sealed class Room {
  public bool SecureOnly {get;set;}
  public string Key {get;set;}=Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
  public GuestTheme Theme {get;set;}=new();
+ public ThemeOverride? Overrides {get;set;}
  public DateTimeOffset? Seen {get;set;}
  public string State {get;set;}="Idle";
  public int AppliedVersion {get;set;}
@@ -38,6 +42,7 @@ public sealed class Order {
  public string LinkId {get;set;}="";
  public DateTimeOffset Expires {get;set;}=DateTimeOffset.UtcNow.AddMinutes(5);
  public string PaymentReference {get;set;}="";
+ public string PaymentMethod {get;set;}="";
  public DateTimeOffset Created {get;set;}=DateTimeOffset.UtcNow;
 }
 public sealed class MasterData {
@@ -65,12 +70,21 @@ public sealed record PaymentEvent(string Reference,string OrderId,int Amount,str
 public static class Rules {
  public static bool ValidRoomId(string? id)=>id!=null&&System.Text.RegularExpressions.Regex.IsMatch(id,@"\A[0-9]{2,12}\z");
  public static bool ValidRoomName(string? name)=>name!=null&&name.Trim().Length is >0 and <=80&&!name.Any(char.IsControl);
- public static Package[] Packages(GuestTheme t)=>[new("basic","Classic",t.Shots,t.Price),new("plus","Premium",4,Math.Min(10000000,t.Price+20000))];
+ public static Package[] Packages(GuestTheme t)=>t.Catalog??[new("basic","Classic",t.Shots,t.Price),new("plus","Premium",4,Math.Min(10000000,t.Price+20000))];
+ public static bool ValidCatalog(Package[]? p)=>p!=null&&p.Length is >0 and <=100&&p.All(x=>x!=null&&x.Id!=null&&System.Text.RegularExpressions.Regex.IsMatch(x.Id,@"\A[a-z0-9_-]{1,40}\z")&&ValidRoomName(x.Name)&&x.Shots is >=1 and <=4&&x.Price is >=0 and <=10000000)&&p.Select(x=>x.Id).Distinct(StringComparer.Ordinal).Count()==p.Length;
+ public static ThemeOverride Diff(GuestTheme room,GuestTheme global)=>new(
+  room.Title==global.Title?null:room.Title,room.Background==global.Background?null:room.Background,
+  room.Image==global.Image?null:room.Image,room.Seconds==global.Seconds?null:room.Seconds,
+  room.Shots==global.Shots?null:room.Shots,room.Price==global.Price?null:room.Price);
+ public static GuestTheme Resolve(GuestTheme global,ThemeOverride o,int version)=>global with{
+  Title=o.Title??global.Title,Background=o.Background??global.Background,Image=o.Image??global.Image,
+  Seconds=o.Seconds??global.Seconds,Shots=o.Shots??global.Shots,Price=o.Price??global.Price,Version=version};
+ public static bool ValidResolved(GuestTheme t)=>ValidTheme(new("all",t.Title,t.Background,t.Image,t.Seconds,t.Shots,t.Price));
  public static void Expire(Order o){if(o.State=="Pending"&&DateTimeOffset.UtcNow>=o.Expires)o.State="Expired";}
 
  public static bool Same(string a,string b)=>CryptographicOperations.FixedTimeEquals(System.Text.Encoding.UTF8.GetBytes(a),System.Text.Encoding.UTF8.GetBytes(b));
  public static string PasswordHash(string password,string salt)=>Convert.ToHexString(Rfc2898DeriveBytes.Pbkdf2(password,Convert.FromHexString(salt),600000,HashAlgorithmName.SHA256,32));
- public static bool ValidTheme(PublishRequest x)=>x.Title.Length is >0 and <=100 && System.Text.RegularExpressions.Regex.IsMatch(x.Background,"^#[0-9a-fA-F]{6}$") && x.Seconds is >=1 and <=15 && x.Shots is >=1 and <=4 && x.Price is >=0 and <=10000000 && (x.Image=="" || ValidImage(x.Image));
+ public static bool ValidTheme(PublishRequest x)=>x.Title!=null && x.Background!=null && x.Image!=null && x.Title.Length is >0 and <=100 && System.Text.RegularExpressions.Regex.IsMatch(x.Background,"^#[0-9a-fA-F]{6}$") && x.Seconds is >=1 and <=15 && x.Shots is >=1 and <=4 && x.Price is >=0 and <=10000000 && (x.Image=="" || ValidImage(x.Image));
  static bool ValidImage(string image){
   if(image.Length>2800000)return false;
   var split=image.IndexOf(','); if(split<0)return false;

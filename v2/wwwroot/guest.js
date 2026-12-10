@@ -14,6 +14,7 @@ function render(){
  $('steps').textContent=!o?'01 / CHỌN GÓI':waiting?'02 / THANH TOÁN':review||stage==='Finishing'?'04 / NHẬN ẢNH':'03 / CHỤP ẢNH';
  show('packages',!o);show('sampleSettings',!o);
  if(!o){
+  if(!s.packages.some(p=>p.id===selected))selected=s.packages[0]?.id||'';
   $('packages').replaceChildren(...s.packages.map(p=>{const b=document.createElement('button');b.className='package '+(p.id===selected?'chosen':'');const h=document.createElement('b');h.textContent=p.name;const v=document.createElement('strong');v.textContent=p.price?money(p.price):'Miễn phí';const sub=document.createElement('span');sub.textContent=p.shots+' ảnh · 1 ảnh ghép 4×6';b.append(h,v,sub);b.onclick=()=>{selected=p.id;render()};b.disabled=requesting;return b}));
   $('source').textContent=s.sample?'Đang dùng ảnh bạn đã chọn':'Đang dùng camera ảnh mẫu tích hợp';
  }

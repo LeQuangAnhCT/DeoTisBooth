@@ -24,7 +24,7 @@ public static class DemoPayments
   Rules.Expire(o);
   if(o.LinkId!=e.LinkId||e.Status!="PAID"||o.Price<=0||e.Amount!=o.Price){Log("ReviewMismatch",fingerprint);return(422,"ReviewMismatch");}
   if(o.State!="Pending"){Log("ReviewLateOrAlreadyPaid",fingerprint);return(409,"ReviewLateOrAlreadyPaid");}
-  o.PaymentReference=e.Reference;o.State="Authorized";Log("Verified",fingerprint);return(200,"Verified");
+  o.PaymentReference=e.Reference;o.PaymentMethod="DemoQr";o.State="Authorized";Log("Verified",fingerprint);return(200,"Verified");
  }
  public static DemoWebhook Simulate(Order o,string scenario,string secret){
   var reference=scenario=="duplicate"&&o.PaymentReference!=""?o.PaymentReference:Guid.NewGuid().ToString("N");

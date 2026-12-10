@@ -120,6 +120,11 @@ with tempfile.TemporaryDirectory() as tmp:
         publish('03','Third room',0)
         wait(lambda:request(5083,'/api/client/state')['theme']['title']=='Third room')
         assert request(5082,'/api/client/state')['theme']['title']=='Next version'
+        publish('all','Global update',0)
+        wait(lambda:request(5082,'/api/client/state')['theme']['title']=='Global update')
+        assert request(5083,'/api/client/state')['theme']['title']=='Third room'
+        request(5080,'/api/admin/rooms/03/overrides',{},admin)
+        wait(lambda:request(5083,'/api/client/state')['theme']['title']=='Global update')
         request(5083,'/api/client/start',{})
         request(5080,'/api/admin/rooms/03/archive',{},admin,expected=409)
         request(5083,'/api/client/capture',{})
@@ -151,6 +156,27 @@ with tempfile.TemporaryDirectory() as tmp:
         request(5085,'/api/client/pair',{'master':'http://127.0.0.1:5080','room':'04','key':before['key']},expected=503)
         request(5080,'/api/admin/rooms/04/pair-code',{},admin,expected=409)
         print('PASS: HTTPS fingerprint rejection, one-use code and old credential revocation')
+        catalog={'packages':[{'id':'studio','name':'Studio custom','shots':2,'price':45000}]}
+        request(5080,'/api/admin/packages',catalog,expected=403)
+        request(5080,'/api/admin/packages',{'packages':[]},admin,expected=400)
+        request(5080,'/api/admin/packages',catalog,admin)
+        wait(lambda:request(5084,'/api/client/state')['packages']==catalog['packages'])
+        request(5084,'/api/client/start',{'packageId':'studio'})
+        paid=request(5084,'/api/client/state')['active']
+        assert paid['price']==45000 and paid['snapshot']['shots']==2
+        cash='/api/admin/demo-cash/'+paid['id']
+        request(5080,cash,{'amount':44000,'confirm':True},admin,expected=422)
+        request(5080,cash,{'amount':45000,'confirm':True},admin)
+        duplicate=request(5080,cash,{'amount':45000,'confirm':True},admin)
+        assert duplicate['outcome']=='Duplicate'
+        wait(lambda:request(5084,'/api/client/state')['active']['state']=='Authorized')
+        assert request(5084,'/api/client/state')['active']['paymentMethod']=='DemoCash'
+        request(5084,'/api/client/capture',{})
+        wait(lambda:request(5084,'/api/client/state')['stage']=='Review')
+        request(5084,'/api/client/finish',{})
+        events=request(5080,'/api/admin/state',client=admin)['paymentEvents']
+        assert sum(e['outcome']=='DemoCashVerified' for e in events)==1
+        print('PASS: per-field inheritance, configurable package catalog and idempotent demo cash')
         print('PASS: legacy JSON migration, SQLite integrity and authorized session recovery after restart')
         print('PASS: dynamic third room, inherited default, isolated publish, archive guard and preserved order history')
         print('PASS: admin authorization, 2 room pairing, config publish, paid demo gate, duplicate confirmation, deferred config, free order and completion')
