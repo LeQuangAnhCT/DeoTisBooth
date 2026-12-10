@@ -1,0 +1,153 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Net.Http.Json;
+using System.Collections.Concurrent;
+using DeoTis;
+var mode=Environment.GetEnvironmentVariable("DEOTIS_MODE")??(Environment.ProcessPath?.Contains("Client",StringComparison.OrdinalIgnoreCase)==true?"client":"master");
+var clientMode=mode.Equals("client",StringComparison.OrdinalIgnoreCase);
+var port=int.TryParse(Environment.GetEnvironmentVariable("DEOTIS_PORT"),out var p)?p:clientMode?5081:5080;
+var root=Environment.GetEnvironmentVariable("DEOTIS_DATA")??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DeoTisBooth",clientMode?"Client":"Master");
+var builder=WebApplication.CreateBuilder(new WebApplicationOptions{Args=args,ContentRootPath=AppContext.BaseDirectory,WebRootPath="wwwroot"});
+builder.WebHost.UseUrls(clientMode?$"http://127.0.0.1:{port}":$"http://0.0.0.0:{port}");
+builder.WebHost.ConfigureKestrel(o=>o.Limits.MaxRequestBodySize=3_000_000);
+var app=builder.Build();
+app.Use(async(ctx,next)=>{
+ ctx.Response.Headers["Cache-Control"]="no-store";
+ ctx.Response.Headers["X-Content-Type-Options"]="nosniff";
+ ctx.Response.Headers["Content-Security-Policy"]="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'";
+ var local=ctx.Connection.RemoteIpAddress is {} ip && IPAddress.IsLoopback(ip) && (ctx.Request.Host.Host=="127.0.0.1"||ctx.Request.Host.Host=="localhost");
+ if((clientMode||!ctx.Request.Path.StartsWithSegments("/api/device"))&&!local){ctx.Response.StatusCode=403;return;}
+ if(local && ctx.Request.Method!="GET" && ctx.Request.Method!="HEAD"){
+  var origin=ctx.Request.Headers.Origin.ToString();if(origin!="" && origin!=$"http://{ctx.Request.Host}"){ctx.Response.StatusCode=403;return;}
+  if(ctx.Request.Headers["Sec-Fetch-Site"]=="cross-site"){ctx.Response.StatusCode=403;return;}
+ }
+ await next();
+});
+app.UseStaticFiles();
+var sessions=new ConcurrentDictionary<string,DateTimeOffset>();
+bool Admin(HttpContext c)=>c.Request.Cookies.TryGetValue("dt_admin",out var token)&&sessions.TryGetValue(token,out var expires)&&expires>DateTimeOffset.UtcNow;
+IResult Denied()=>Results.StatusCode(403);
+if(!clientMode){
+ var store=new Store<MasterData>(Path.Combine(root,"master.json"));
+ var attempts=new Queue<DateTimeOffset>();var authLock=new object();
+ app.MapGet("/",()=>Results.Redirect("/admin.html"));
+ app.MapGet("/api/auth/status",(HttpContext c)=>new{setup=store.Read(d=>d.Hash==""),authenticated=Admin(c)});
+ app.MapPost("/api/auth/login",(LoginRequest x,HttpContext c)=>{
+  if(x.Password.Length<10||x.Password.Length>200)return Results.BadRequest(new{error="Password must be 10–200 characters"});
+  lock(authLock){
+   while(attempts.TryPeek(out var t)&&DateTimeOffset.UtcNow-t>TimeSpan.FromMinutes(5))attempts.Dequeue();
+   if(attempts.Count>=8)return Results.StatusCode(429);
+   var d=store.Read(d=>d);
+   if(d.Hash==""){store.Write(m=>{m.Salt=Convert.ToHexString(RandomNumberGenerator.GetBytes(16));m.Hash=Rules.PasswordHash(x.Password,m.Salt);return true;});}
+   else if(!Rules.Same(d.Hash,Rules.PasswordHash(x.Password,d.Salt))){attempts.Enqueue(DateTimeOffset.UtcNow);return Results.StatusCode(401);}
+   attempts.Clear();
+   foreach(var key in sessions.Where(k=>k.Value<=DateTimeOffset.UtcNow).Select(k=>k.Key))sessions.TryRemove(key,out _);
+   var token=Convert.ToHexString(RandomNumberGenerator.GetBytes(32));sessions[token]=DateTimeOffset.UtcNow.AddHours(8);
+   c.Response.Cookies.Append("dt_admin",token,new CookieOptions{HttpOnly=true,SameSite=SameSiteMode.Strict,Path="/",MaxAge=TimeSpan.FromHours(8)});
+   return Results.Ok();
+  }
+ });
+ app.MapPost("/api/auth/logout",(HttpContext c)=>{if(c.Request.Cookies.TryGetValue("dt_admin",out var token))sessions.TryRemove(token,out _);c.Response.Cookies.Delete("dt_admin");return Results.Ok();});
+ app.MapGet("/api/admin/state",(HttpContext c)=>!Admin(c)?Denied():Results.Ok(store.Read(d=>new{rooms=d.Rooms.Select(r=>new{r.Id,r.Key,r.State,online=Rules.Online(r),r.AppliedVersion,r.Theme}),orders=d.Orders.OrderByDescending(o=>o.Created).Take(100),total=d.Orders.Count(o=>o.State=="Completed")})));
+ app.MapPost("/api/admin/publish",(PublishRequest x,HttpContext c)=>{
+  if(!Admin(c))return Denied();if(!Rules.ValidTheme(x)||x.Target!="all"&&x.Target!="01"&&x.Target!="02")return Results.BadRequest();
+  return Results.Ok(store.Write(d=>{foreach(var r in d.Rooms.Where(r=>x.Target=="all"||r.Id==x.Target))r.Theme=new(x.Title,x.Background,x.Image,x.Seconds,x.Shots,x.Price,r.Theme.Version+1);return true;}));
+ });
+ app.MapPost("/api/admin/demo-confirm/{id}",(string id,HttpContext c)=>{
+  if(!Admin(c))return Denied();
+  return store.Write<IResult>(d=>{var o=d.Orders.Find(o=>o.Id==id);if(o==null)return Results.NotFound();if(o.State=="Pending")o.State="Authorized";return Results.Ok(new{o.State});});
+ });
+ Room? Authenticate(MasterData d,HttpContext c){
+  var room=c.Request.Headers["X-Room"].ToString();var key=c.Request.Headers["X-Device-Key"].ToString();return d.Rooms.Find(r=>r.Id==room&&Rules.Same(r.Key,key));
+ }
+ app.MapPost("/api/device/heartbeat",(Heartbeat x,HttpContext c)=>store.Write<IResult>(d=>{
+  var r=Authenticate(d,c);if(r==null)return Denied();r.Seen=DateTimeOffset.UtcNow;r.State=x.State=="Idle"?"Idle":"Busy";r.AppliedVersion=x.AppliedVersion;return Results.Ok(r.Theme);
+ }));
+ app.MapPost("/api/device/orders",(OrderRequest x,HttpContext c)=>store.Write<IResult>(d=>{
+  var r=Authenticate(d,c);if(r==null)return Denied();if(!Guid.TryParse(x.Id,out _))return Results.BadRequest();
+  var existing=d.Orders.Find(o=>o.Id==x.Id);if(existing!=null)return existing.Room==r.Id?Results.Ok(existing):Denied();
+  if(r.Theme.Version!=x.Version)return Results.Conflict(new{error="Config changed; retry after sync"});
+  if(d.Orders.Any(o=>o.Room==r.Id&&(o.State=="Pending"||o.State=="Authorized")))return Results.Conflict(new{error="Room has active order"});
+  var o=new Order{Id=x.Id,Room=r.Id,Price=r.Theme.Price,Version=r.Theme.Version,Snapshot=r.Theme,State=r.Theme.Price==0?"Authorized":"Pending"};d.Orders.Add(o);return Results.Ok(o);
+ }));
+ app.MapGet("/api/device/orders/{id}",(string id,HttpContext c)=>store.Read<IResult>(d=>{var r=Authenticate(d,c);if(r==null)return Denied();var o=d.Orders.Find(o=>o.Id==id&&o.Room==r.Id);return o==null?Results.NotFound():Results.Ok(o);}));
+ app.MapPost("/api/device/orders/{id}/{action}",(string id,string action,HttpContext c)=>store.Write<IResult>(d=>{
+  var r=Authenticate(d,c);if(r==null)return Denied();var o=d.Orders.Find(o=>o.Id==id&&o.Room==r.Id);if(o==null)return Results.NotFound();
+  if(action=="complete"&&o.State=="Authorized")o.State="Completed";
+  else if(action=="cancel"&&o.State=="Pending")o.State="Cancelled";
+  else if(!(action=="complete"&&o.State=="Completed"||action=="cancel"&&o.State=="Cancelled"))return Results.Conflict();
+  return Results.Ok(o);
+ }));
+}else{
+ var store=new Store<ClientData>(Path.Combine(root,"client.json"));
+ var http=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false}){Timeout=TimeSpan.FromSeconds(4)};
+ var gate=new SemaphoreSlim(1,1);bool online=false;
+ async Task<T?> Remote<T>(ClientData d,string path,HttpMethod method,object? body=null){
+  using var req=new HttpRequestMessage(method,d.Master.TrimEnd('/')+"/api/device/"+path);req.Headers.Add("X-Room",d.Room);req.Headers.Add("X-Device-Key",d.Key);if(body!=null)req.Content=JsonContent.Create(body);
+  try{using var res=await http.SendAsync(req);if(!res.IsSuccessStatusCode)return default;return await res.Content.ReadFromJsonAsync<T>();}catch{return default;}
+ }
+ app.MapGet("/",()=>Results.Redirect("/guest.html"));
+ app.MapGet("/api/client/state",()=>store.Read(d=>new{paired=d.Key!="",d.Room,online,d.Theme,d.Active,d.Stage}));
+ app.MapPost("/api/client/pair",async(PairRequest x)=>{
+  // Pairing requires a device secret shown only in local Master Admin.
+  if(!Uri.TryCreate(x.Master,UriKind.Absolute,out var uri)||uri.Scheme!="http"||uri.UserInfo!=""||uri.AbsolutePath!="/"||uri.Query!=""||uri.Fragment!=""||x.Room!="01"&&x.Room!="02"||x.Key.Length!=64)return Results.BadRequest();
+  if(!IPAddress.TryParse(uri.Host,out var addr)||addr.AddressFamily!=System.Net.Sockets.AddressFamily.InterNetwork)return Results.BadRequest();
+  var b=addr.GetAddressBytes();if(!(b[0]==10||b[0]==172&&b[1]>=16&&b[1]<=31||b[0]==192&&b[1]==168||b[0]==127))return Results.BadRequest();
+  await gate.WaitAsync();try{
+   if(store.Read(d=>d.Key!=""))return Results.Conflict(new{error="Already paired; reset local data manually when idle"});
+   var candidate=new ClientData{Master=uri.GetLeftPart(UriPartial.Authority),Room=x.Room,Key=x.Key};
+   var theme=await Remote<GuestTheme>(candidate,"heartbeat",HttpMethod.Post,new Heartbeat("Idle",0));if(theme==null)return Results.StatusCode(503);
+   store.Write(d=>{d.Master=candidate.Master;d.Room=x.Room;d.Key=x.Key;d.Theme=theme;return true;});online=true;return Results.Ok();
+  }finally{gate.Release();}
+ });
+ app.MapPost("/api/client/start",async()=>{
+  await gate.WaitAsync();try{
+   var d=store.Read(d=>d);if(d.Key=="")return Results.Conflict();
+   if(d.Active==null){d=store.Write(s=>{s.Active=new Order{Id=Guid.NewGuid().ToString(),Room=s.Room,Price=s.Theme.Price,Version=s.Theme.Version,Snapshot=s.Theme,State="Creating"};s.Stage="Waiting";return s;});}
+   if(d.Active!.State=="Creating"){
+    var o=await Remote<Order>(d,"orders",HttpMethod.Post,new OrderRequest(d.Active.Id,d.Active.Version));if(o==null)return Results.StatusCode(503);
+    store.Write(s=>{s.Active=o;return true;});
+   }
+   return Results.Ok();
+  }finally{gate.Release();}
+ });
+ app.MapPost("/api/client/capture",async()=>{
+  await gate.WaitAsync();try{return store.Write<IResult>(d=>{
+   if(d.Active?.State!="Authorized"||d.Stage!="Waiting")return Results.Conflict();
+   d.Stage="Capturing";return Results.Ok();});}finally{gate.Release();}
+ });
+ app.MapPost("/api/client/finish",async()=>{
+  await gate.WaitAsync();try{
+   var d=store.Read(d=>d);if(d.Active==null||d.Stage!="Capturing"&&d.Stage!="Finishing")return Results.Conflict();
+   store.Write(s=>{s.Stage="Finishing";return true;});var o=await Remote<Order>(d,"orders/"+d.Active.Id+"/complete",HttpMethod.Post);
+   if(o?.State!="Completed")return Results.StatusCode(503);
+   store.Write(s=>{s.Active=null;s.Stage="Idle";return true;});return Results.Ok();
+  }finally{gate.Release();}
+ });
+ app.MapPost("/api/client/cancel",async()=>{
+  await gate.WaitAsync();try{
+   var d=store.Read(d=>d);if(d.Active==null||d.Active.State!="Pending")return Results.Conflict();
+   var o=await Remote<Order>(d,"orders/"+d.Active.Id+"/cancel",HttpMethod.Post);if(o?.State!="Cancelled")return Results.Conflict();
+   store.Write(s=>{s.Active=null;s.Stage="Idle";return true;});return Results.Ok();
+  }finally{gate.Release();}
+ });
+ _=Task.Run(async()=>{
+  while(!app.Lifetime.ApplicationStopping.IsCancellationRequested){
+   await gate.WaitAsync();try{
+    var d=store.Read(d=>d);if(d.Key!=""){
+     var theme=await Remote<GuestTheme>(d,"heartbeat",HttpMethod.Post,new Heartbeat(d.Stage,d.Theme.Version));online=theme!=null;
+     if(theme!=null&&d.Stage=="Idle"&&theme.Version!=d.Theme.Version)store.Write(s=>{s.Theme=theme;return true;});
+     if(d.Active is {} active&&active.State=="Pending"){var o=await Remote<Order>(d,"orders/"+active.Id,HttpMethod.Get);if(o!=null)store.Write(s=>{s.Active=o;return true;});}
+    }
+   }catch(Exception e){Console.Error.WriteLine(e.Message);}finally{gate.Release();}
+   await Task.Delay(2000);
+  }
+ });
+}
+app.Lifetime.ApplicationStarted.Register(()=>{
+ Console.WriteLine($"DeoTisBooth {mode}: http://127.0.0.1:{port}");
+ if(Environment.GetEnvironmentVariable("DEOTIS_NO_BROWSER")!="1"&&OperatingSystem.IsWindows())
+ try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo($"http://127.0.0.1:{port}"){UseShellExecute=true});}catch{}
+});
+app.Run();

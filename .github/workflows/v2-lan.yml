@@ -1,0 +1,30 @@
+name: V2 LAN preview
+on:
+  push:
+    branches: [main]
+    paths: ['v2/**', '.github/workflows/v2-lan.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet publish v2/DeoTisBooth.csproj -c Release -r win-x64 --self-contained true -p:AssemblyName=DeoTisBooth-Master -o out/master
+      - run: dotnet publish v2/DeoTisBooth.csproj -c Release -r win-x64 --self-contained true -p:AssemblyName=DeoTisBooth-Client -o out/client
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python v2/smoke.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeoTisBooth-Master-v2-preview-win-x64
+          path: out/master/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeoTisBooth-Client-v2-preview-win-x64
+          path: out/client/
