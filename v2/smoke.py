@@ -1,5 +1,6 @@
 """Integration test against published Windows executables, two independent clients."""
 import os, subprocess, tempfile, time, json, urllib.request, urllib.error, http.cookiejar, sqlite3
+from contextlib import closing
 from pathlib import Path
 def request(port,path,data=None,client=None,expected=200):
     req=urllib.request.Request(f'http://127.0.0.1:{port}'+path,data=None if data is None else json.dumps(data).encode(),headers={'Content-Type':'application/json'})
@@ -30,9 +31,9 @@ with tempfile.TemporaryDirectory() as tmp:
         p.terminate()
         p.wait(timeout=15)
         ps.remove(p)
-    def snapshot(name):
+    def db_snapshot(name):
         db=Path(tmp)/name/('master.sqlite3' if name=='master' else 'client.sqlite3')
-        with sqlite3.connect(str(db),timeout=10) as con:
+        with closing(sqlite3.connect(str(db),timeout=10)) as con:
             assert con.execute('PRAGMA user_version').fetchone()[0]==1
             assert con.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
             return json.loads(con.execute('SELECT payload FROM app_state WHERE id=1').fetchone()[0])
@@ -50,7 +51,7 @@ with tempfile.TemporaryDirectory() as tmp:
         rooms=request(5080,'/api/admin/state',client=admin)['rooms']
         assert rooms[0]['name']=='Imported room'
         assert legacy.read_bytes()==original
-        assert snapshot('master')['rooms'][0]['name']=='Imported room'
+        assert db_snapshot('master')['rooms'][0]['name']=='Imported room'
         for i,r in enumerate(rooms):request(5081+i,'/api/client/pair',{'master':'http://127.0.0.1:5080','room':r['id'],'key':r['key']})
         def publish(target,title,price):
             request(5080,'/api/admin/publish',{'target':target,'title':title,'background':'#ffffff','image':'','seconds':1,'shots':1,'price':price},admin)
@@ -70,8 +71,8 @@ with tempfile.TemporaryDirectory() as tmp:
         # Simulate hard process exits after authorization and before capture.
         stop(client1)
         stop(master)
-        assert snapshot('client1')['active']['id']==oid
-        assert snapshot('master')['orders'][0]['state']=='Authorized'
+        assert db_snapshot('client1')['active']['id']==oid
+        assert db_snapshot('master')['orders'][0]['state']=='Authorized'
         master=launch('master',5080);client1=launch('client1',5081)
         wait(lambda:request(5080,'/api/auth/status') is not None)
         request(5080,'/api/auth/login',{'password':'test-only-passphrase'},admin)
@@ -131,7 +132,7 @@ with tempfile.TemporaryDirectory() as tmp:
         snapshot=request(5080,'/api/admin/state',client=admin)
         assert any(r['id']=='03' and not r['enabled'] and r['name']=='Studio 03' for r in snapshot['rooms'])
         assert any(o['room']=='03' and o['state']=='Completed' for o in snapshot['orders'])
-        assert snapshot('master')['orders'][-1]['state']=='Completed'
+        assert db_snapshot('master')['orders'][-1]['state']=='Completed'
         # New room pairs through pinned HTTPS, not through its old long key.
         request(5080,'/api/admin/rooms',{'id':'04','name':'Secure room'},admin)
         before=next(r for r in request(5080,'/api/admin/state',client=admin)['rooms'] if r['id']=='04')
