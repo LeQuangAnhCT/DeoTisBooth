@@ -3,6 +3,8 @@ using System.Text.Json;
 namespace DeoTis;
 public record GuestTheme(string Title="Make a memory.",string Background="#FFFFFF",string Image="",int Seconds=3,int Shots=3,int Price=0,int Version=1);
 public record PublishRequest(string Target,string Title,string Background,string Image,int Seconds,int Shots,int Price);
+public record CreateRoomRequest(string Id,string Name);
+public record RenameRoomRequest(string Name);
 public record PairRequest(string Master,string Room,string Key);
 public record Heartbeat(string State,int AppliedVersion);
 public record OrderRequest(string Id,int Version,string PackageId="basic");
@@ -13,6 +15,8 @@ public record Package(string Id,string Name,int Shots,int Price);
 public record LoginRequest(string Password);
 public sealed class Room {
  public string Id {get;set;}="";
+ public string Name {get;set;}="";
+ public bool Enabled {get;set;}=true;
  public string Key {get;set;}=Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
  public GuestTheme Theme {get;set;}=new();
  public DateTimeOffset? Seen {get;set;}
@@ -35,6 +39,7 @@ public sealed class Order {
 public sealed class MasterData {
  public string Salt {get;set;}="";
  public string Hash {get;set;}="";
+ public GuestTheme? GlobalTheme {get;set;}
  public List<Room> Rooms {get;set;}=[new(){Id="01"},new(){Id="02"}];
  public List<Order> Orders {get;set;}=[];
  public string DemoSecret {get;set;}=Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
@@ -53,6 +58,8 @@ public sealed class ClientData {
 }
 public sealed record PaymentEvent(string Reference,string OrderId,int Amount,string Outcome,string Fingerprint,DateTimeOffset At);
 public static class Rules {
+ public static bool ValidRoomId(string? id)=>id!=null&&System.Text.RegularExpressions.Regex.IsMatch(id,@"\A[0-9]{2,12}\z");
+ public static bool ValidRoomName(string? name)=>name!=null&&name.Trim().Length is >0 and <=80&&!name.Any(char.IsControl);
  public static Package[] Packages(GuestTheme t)=>[new("basic","Classic",t.Shots,t.Price),new("plus","Premium",4,Math.Min(10000000,t.Price+20000))];
  public static void Expire(Order o){if(o.State=="Pending"&&DateTimeOffset.UtcNow>=o.Expires)o.State="Expired";}
 

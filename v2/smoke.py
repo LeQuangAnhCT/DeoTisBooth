@@ -74,6 +74,33 @@ with tempfile.TemporaryDirectory() as tmp:
         assert sum(e['outcome']=='Verified' for e in events)==1
         assert any(e['outcome']=='Duplicate' for e in events)
         assert request(5080,'/api/admin/state',client=admin)['total']==2
+        request(5080,'/api/admin/rooms',{'id':'03','name':'Room 03'},expected=403)
+        request(5080,'/api/admin/rooms',{'id':'03','name':'Room 03'},admin)
+        request(5080,'/api/admin/rooms',{'id':'03','name':'Duplicate'},admin,expected=409)
+        request(5080,'/api/admin/rooms',{'id':'bad','name':'Invalid'},admin,expected=400)
+        rooms=request(5080,'/api/admin/state',client=admin)['rooms']
+        third=next(r for r in rooms if r['id']=='03')
+        assert third['theme']['title']=='Next version' and third['theme']['price']==0
+        launch('client3',5083)
+        wait(lambda:request(5083,'/api/client/state') is not None)
+        request(5083,'/api/client/pair',{'master':'http://127.0.0.1:5080','room':'03','key':third['key']})
+        request(5080,'/api/admin/rooms/03/rename',{'name':'Studio 03'},admin)
+        publish('03','Third room',0)
+        wait(lambda:request(5083,'/api/client/state')['theme']['title']=='Third room')
+        assert request(5082,'/api/client/state')['theme']['title']=='Next version'
+        request(5083,'/api/client/start',{})
+        request(5080,'/api/admin/rooms/03/archive',{},admin,expected=409)
+        request(5083,'/api/client/capture',{})
+        wait(lambda:request(5083,'/api/client/state')['stage']=='Review')
+        request(5083,'/api/client/finish',{})
+        wait(lambda:next(r for r in request(5080,'/api/admin/state',client=admin)['rooms'] if r['id']=='03')['state']=='Idle')
+        request(5080,'/api/admin/rooms/03/archive',{},admin)
+        wait(lambda:not request(5083,'/api/client/state')['online'])
+        request(5083,'/api/client/start',{},expected=503)
+        snapshot=request(5080,'/api/admin/state',client=admin)
+        assert any(r['id']=='03' and not r['enabled'] and r['name']=='Studio 03' for r in snapshot['rooms'])
+        assert any(o['room']=='03' and o['state']=='Completed' for o in snapshot['orders'])
+        print('PASS: dynamic third room, inherited default, isolated publish, archive guard and preserved order history')
         print('PASS: admin authorization, 2 room pairing, config publish, paid demo gate, duplicate confirmation, deferred config, free order and completion')
     finally:
         for p in ps:p.terminate()

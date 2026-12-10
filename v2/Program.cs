@@ -43,7 +43,7 @@ IResult Denied()=>Results.StatusCode(403);
 if(!clientMode){
  var store=new Store<MasterData>(Path.Combine(root,"master.json"));
  // Upgrade old preview orders without resetting configuration.
- store.Write(d=>{foreach(var o in d.Orders.Where(o=>o.LinkId=="")){o.LinkId=Guid.NewGuid().ToString("N");if(o.State=="Pending")o.Expires=DateTimeOffset.UtcNow.AddMinutes(5);}return true;});
+ store.Write(d=>{foreach(var room in d.Rooms){if(string.IsNullOrWhiteSpace(room.Name))room.Name="Phòng "+room.Id;}d.GlobalTheme??=new GuestTheme();foreach(var o in d.Orders.Where(o=>o.LinkId=="")){o.LinkId=Guid.NewGuid().ToString("N");if(o.State=="Pending")o.Expires=DateTimeOffset.UtcNow.AddMinutes(5);}return true;});
  var attempts=new Queue<DateTimeOffset>();var authLock=new object();
  app.MapGet("/",()=>Results.Redirect("/admin.html"));
  app.MapGet("/api/auth/status",(HttpContext c)=>new{setup=store.Read(d=>d.Hash==""),authenticated=Admin(c)});
@@ -63,10 +63,37 @@ if(!clientMode){
   }
  });
  app.MapPost("/api/auth/logout",(HttpContext c)=>{if(c.Request.Cookies.TryGetValue("dt_admin",out var token))sessions.TryRemove(token,out _);c.Response.Cookies.Delete("dt_admin");return Results.Ok();});
- app.MapGet("/api/admin/state",(HttpContext c)=>!Admin(c)?Denied():Results.Ok(store.Read(d=>new{rooms=d.Rooms.Select(r=>new{r.Id,r.Key,r.State,online=Rules.Online(r),r.AppliedVersion,r.Theme}),orders=d.Orders.OrderByDescending(o=>o.Created).Take(100),paymentEvents=d.PaymentEvents.TakeLast(100).Reverse(),total=d.Orders.Count(o=>o.State=="Completed")})));
+ app.MapGet("/api/admin/state",(HttpContext c)=>!Admin(c)?Denied():Results.Ok(store.Read(d=>new{rooms=d.Rooms.Select(r=>new{r.Id,r.Name,r.Enabled,r.Key,r.State,online=r.Enabled&&Rules.Online(r),r.AppliedVersion,r.Theme}),orders=d.Orders.OrderByDescending(o=>o.Created).Take(100),paymentEvents=d.PaymentEvents.TakeLast(100).Reverse(),total=d.Orders.Count(o=>o.State=="Completed")})));
+ app.MapPost("/api/admin/rooms",(CreateRoomRequest x,HttpContext c)=>{
+  if(!Admin(c))return Denied();
+  if(!Rules.ValidRoomId(x.Id)||!Rules.ValidRoomName(x.Name))return Results.BadRequest();
+  return store.Write<IResult>(d=>{
+   if(d.Rooms.Any(r=>r.Id==x.Id))return Results.Conflict(new{error="Room ID already exists"});
+   var r=new Room{Id=x.Id,Name=x.Name.Trim(),Theme=(d.GlobalTheme??new GuestTheme()) with{Version=1}};
+   d.Rooms.Add(r);return Results.Ok(new{r.Id,r.Name});
+  });
+ });
+ app.MapPost("/api/admin/rooms/{id}/rename",(string id,RenameRoomRequest x,HttpContext c)=>{
+  if(!Admin(c))return Denied();if(!Rules.ValidRoomName(x.Name))return Results.BadRequest();
+  return store.Write<IResult>(d=>{var r=d.Rooms.Find(r=>r.Id==id);if(r==null)return Results.NotFound();r.Name=x.Name.Trim();return Results.Ok();});
+ });
+ app.MapPost("/api/admin/rooms/{id}/archive",(string id,HttpContext c)=>{
+  if(!Admin(c))return Denied();
+  return store.Write<IResult>(d=>{
+   var r=d.Rooms.Find(r=>r.Id==id);if(r==null)return Results.NotFound();
+   foreach(var o in d.Orders.Where(o=>o.Room==id))Rules.Expire(o);
+   if(d.Orders.Any(o=>o.Room==id&&(o.State=="Pending"||o.State=="Authorized"))||(Rules.Online(r)&&r.State!="Idle"))return Results.Conflict(new{error="Active session"});
+   r.Enabled=false;r.State="Archived";r.Seen=null;return Results.Ok();
+  });
+ });
  app.MapPost("/api/admin/publish",(PublishRequest x,HttpContext c)=>{
-  if(!Admin(c))return Denied();if(!Rules.ValidTheme(x)||x.Target!="all"&&x.Target!="01"&&x.Target!="02")return Results.BadRequest();
-  return Results.Ok(store.Write(d=>{foreach(var r in d.Rooms.Where(r=>x.Target=="all"||r.Id==x.Target))r.Theme=new(x.Title,x.Background,x.Image,x.Seconds,x.Shots,x.Price,r.Theme.Version+1);return true;}));
+  if(!Admin(c))return Denied();if(!Rules.ValidTheme(x)||x.Target!="all"&&!Rules.ValidRoomId(x.Target))return Results.BadRequest();
+  return store.Write<IResult>(d=>{
+   if(x.Target!="all"&&!d.Rooms.Any(r=>r.Id==x.Target&&r.Enabled))return Results.NotFound();
+   if(x.Target=="all")d.GlobalTheme=new(x.Title,x.Background,x.Image,x.Seconds,x.Shots,x.Price,(d.GlobalTheme?.Version??0)+1);
+   foreach(var r in d.Rooms.Where(r=>r.Enabled&&(x.Target=="all"||r.Id==x.Target)))r.Theme=new(x.Title,x.Background,x.Image,x.Seconds,x.Shots,x.Price,r.Theme.Version+1);
+   return Results.Ok(true);
+  });
  });
  IResult ProcessWebhook(MasterData d,DemoWebhook e){var result=DemoPayments.Apply(d,e);return Results.Json(new{outcome=result.Outcome},statusCode:result.Code);}
  app.MapPost("/api/payment/demo-webhook",(DemoWebhook e)=>store.Write<IResult>(d=>ProcessWebhook(d,e)));
@@ -81,7 +108,7 @@ if(!clientMode){
   });
  });
  Room? Authenticate(MasterData d,HttpContext c){
-  var room=c.Request.Headers["X-Room"].ToString();var key=c.Request.Headers["X-Device-Key"].ToString();return d.Rooms.Find(r=>r.Id==room&&Rules.Same(r.Key,key));
+  var room=c.Request.Headers["X-Room"].ToString();var key=c.Request.Headers["X-Device-Key"].ToString();return d.Rooms.Find(r=>r.Enabled&&r.Id==room&&Rules.Same(r.Key,key));
  }
  app.MapPost("/api/device/heartbeat",(Heartbeat x,HttpContext c)=>store.Write<IResult>(d=>{
   var r=Authenticate(d,c);if(r==null)return Denied();foreach(var order in d.Orders.Where(o=>o.Room==r.Id))Rules.Expire(order);r.Seen=DateTimeOffset.UtcNow;r.State=x.State=="Idle"?"Idle":"Busy";r.AppliedVersion=x.AppliedVersion;return Results.Ok(r.Theme);
@@ -131,7 +158,7 @@ if(!clientMode){
  });
  app.MapPost("/api/client/pair",async(PairRequest x)=>{
   // Pairing requires a device secret shown only in local Master Admin.
-  if(!Uri.TryCreate(x.Master,UriKind.Absolute,out var uri)||uri.Scheme!="http"||uri.UserInfo!=""||uri.AbsolutePath!="/"||uri.Query!=""||uri.Fragment!=""||x.Room!="01"&&x.Room!="02"||x.Key.Length!=64)return Results.BadRequest();
+  if(!Uri.TryCreate(x.Master,UriKind.Absolute,out var uri)||uri.Scheme!="http"||uri.UserInfo!=""||uri.AbsolutePath!="/"||uri.Query!=""||uri.Fragment!=""||!Rules.ValidRoomId(x.Room)||x.Key.Length!=64)return Results.BadRequest();
   if(!IPAddress.TryParse(uri.Host,out var addr)||addr.AddressFamily!=System.Net.Sockets.AddressFamily.InterNetwork)return Results.BadRequest();
   var b=addr.GetAddressBytes();if(!(b[0]==10||b[0]==172&&b[1]>=16&&b[1]<=31||b[0]==192&&b[1]==168||b[0]==127))return Results.BadRequest();
   await gate.WaitAsync();try{

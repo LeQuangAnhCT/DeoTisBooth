@@ -1,0 +1,13 @@
+# Master Plan v1.0 — Implementation checkpoints
+
+## G0 baseline review
+Baseline: 4c47b3f4d7557cdf07bb3889b3120ab89107a7d7 (Preview 3). Windows and LAN CI runs 48621978235 and 48621978108 succeeded. The root Python prototype remains untouched. Current v2 has local ASP.NET Core/WebView2, PBKDF2 local admin, room-key HTTP polling, atomic JSON snapshots, demo signed webhook and sample JPEG render. It does not have production payment, camera, printer, SQLite, SignalR, short-code pairing, real kiosk/watchdog or cloud.
+ 
+## G1a — dynamic room registry
+This commit adds authorized create/rename/archive, variable room IDs, global theme for new rooms, dynamic Admin/Client UI and regression coverage. Existing JSON files and orders are retained. Existing installs have no reliable global theme history: new rooms use default until next publish-all; existing room themes stay intact. Archiving is not deletion. Room ID length bounds are validation, not a room count limit. A disabled room cannot authorize new orders. No new production readiness claim.
+
+## Remaining G1 gates
+SQLite migration and process-safe storage; secure one-use pairing, TLS and identity pinning, discovery and credential revocation; prevent duplicate room ownership; SignalR; per-field config inheritance; recovery and kiosk/autostart/watchdog tests. Do not proceed to live payment or physical-device release until these gates pass. G2–G6 remain planned.
+
+## Baseline and new tests
+Existing Windows CI publishes both server/desktop packages and runs smoke.py. G1a adds unauthorized creation, duplicate ID, third client, per-room publishing, active-session archive guard and historical order preservation. New CI result is pending until the workflow completes. No local Windows hardware verification.
