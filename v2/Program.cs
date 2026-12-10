@@ -25,6 +25,18 @@ app.Use(async(ctx,next)=>{
  await next();
 });
 app.UseStaticFiles();
+if(Environment.GetEnvironmentVariable("DEOTIS_DESKTOP_NONCE") is {Length:>0} nonce){
+ app.MapGet("/api/desktop/ready",()=>Results.Text(nonce));
+ if(int.TryParse(Environment.GetEnvironmentVariable("DEOTIS_DESKTOP_PARENT"),out var parentId)){
+  _=Task.Run(async()=>{
+   while(!app.Lifetime.ApplicationStopping.IsCancellationRequested){
+    try{using var parent=System.Diagnostics.Process.GetProcessById(parentId);if(parent.HasExited)break;}catch{break;}
+    await Task.Delay(1500);
+   }
+   app.Lifetime.StopApplication();
+  });
+ }
+}
 var sessions=new ConcurrentDictionary<string,DateTimeOffset>();
 bool Admin(HttpContext c)=>c.Request.Cookies.TryGetValue("dt_admin",out var token)&&sessions.TryGetValue(token,out var expires)&&expires>DateTimeOffset.UtcNow;
 IResult Denied()=>Results.StatusCode(403);

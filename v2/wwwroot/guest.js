@@ -22,3 +22,5 @@ async function countdown(t){animating=true;for(let i=1;i<=t.shots;i++){for(let n
 $('pairForm').onsubmit=e=>{e.preventDefault();run('/api/client/pair',{master:$('master').value,room:$('room').value,key:$('key').value}).then(ok=>{if(ok)$('key').value=''})};
 $('start').onclick=()=>run('/api/client/start');$('capture').onclick=()=>run('/api/client/capture');$('cancel').onclick=()=>run('/api/client/cancel');$('finish').onclick=()=>run('/api/client/finish');
 refresh();setInterval(refresh,1200);
+
+if(window.chrome?.webview){show('fullscreen',true);$('fullscreen').onclick=()=>window.chrome.webview.postMessage('fullscreen');}

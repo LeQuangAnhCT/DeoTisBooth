@@ -2,7 +2,7 @@ name: V2 LAN preview
 on:
   push:
     branches: [main]
-    paths: ['v2/**', '.github/workflows/v2-lan.yml']
+    paths: ['v2/**', 'desktop/**', '.github/workflows/v2-lan.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,11 +20,26 @@ jobs:
         with:
           python-version: '3.12'
       - run: python v2/smoke.py
+      - name: Publish both desktop apps
+        shell: pwsh
+        run: |
+          foreach ($role in @("Master","Client")) {
+            $lower = $role.ToLower()
+            dotnet publish desktop/Desktop.csproj -c Release -r win-x64 --self-contained true -p:AssemblyName=DeoTisBooth-$role -o out/gui-$lower
+            if ($LASTEXITCODE -ne 0) { throw "Desktop compile failed" }
+            New-Item -ItemType Directory -Force out/gui-$lower/server | Out-Null
+            Copy-Item out/$lower/* out/gui-$lower/server/ -Recurse -Force
+            Copy-Item desktop/README.txt out/gui-$lower/
+            $file = [IO.File]::ReadAllBytes((Resolve-Path out/gui-$lower/DeoTisBooth-$role.exe).Path)
+            $pe = [BitConverter]::ToInt32($file,60)
+            if ([BitConverter]::ToUInt16($file,$pe+24+68) -ne 2) { throw "Expected GUI subsystem" }
+            if (!(Test-Path out/gui-$lower/server/wwwroot/admin.html)) { throw "Missing web assets" }
+          }
       - uses: actions/upload-artifact@v4
         with:
-          name: DeoTisBooth-Master-v2-preview-win-x64
-          path: out/master/
+          name: DeoTisBooth-Master-Desktop-Preview2
+          path: out/gui-master/
       - uses: actions/upload-artifact@v4
         with:
-          name: DeoTisBooth-Client-v2-preview-win-x64
-          path: out/client/
+          name: DeoTisBooth-Client-Desktop-Preview2
+          path: out/gui-client/
