@@ -29,8 +29,8 @@ public static class DemoCamera
   else{
    using var sky=new LinearGradientBrush(new Rectangle(0,0,960,640),Color.FromArgb(245,224,190),Color.FromArgb(149,174,170),35f);g.FillRectangle(sky,0,0,960,640);
    using var sun=new SolidBrush(Color.FromArgb(255,244,207));g.FillEllipse(sun,650-index*40,60,140,140);
-   using var hills=new SolidBrush(Color.FromArgb(105,133,122));g.FillPolygon(hills,[new Point(0,450),new Point(220,210),new Point(480,460),new Point(710,220),new Point(960,420),new Point(960,640),new Point(0,640)]);
-   using var front=new SolidBrush(Color.FromArgb(72,101,94));g.FillPolygon(front,[new Point(0,510),new Point(300,400),new Point(620,520),new Point(960,370),new Point(960,640),new Point(0,640)]);
+   using var hills=new SolidBrush(Color.FromArgb(105,133,122));g.FillPolygon(hills,new Point[]{new Point(0,450),new Point(220,210),new Point(480,460),new Point(710,220),new Point(960,420),new Point(960,640),new Point(0,640)});
+   using var front=new SolidBrush(Color.FromArgb(72,101,94));g.FillPolygon(front,new Point[]{new Point(0,510),new Point(300,400),new Point(620,520),new Point(960,370),new Point(960,640),new Point(0,640)});
   }
   using var font=new Font("Segoe UI",21,FontStyle.Bold);using var white=new SolidBrush(Color.White);using var shade=new SolidBrush(Color.FromArgb(170,0,0,0));g.FillRectangle(shade,0,580,960,60);g.DrawString($"DEOTIS / DEMO CAMERA / {index}",font,white,18,590);
   Save(b,Path.Combine(folder,$"photo-{index}.jpg"));

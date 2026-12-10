@@ -84,7 +84,7 @@ if(!clientMode){
   var room=c.Request.Headers["X-Room"].ToString();var key=c.Request.Headers["X-Device-Key"].ToString();return d.Rooms.Find(r=>r.Id==room&&Rules.Same(r.Key,key));
  }
  app.MapPost("/api/device/heartbeat",(Heartbeat x,HttpContext c)=>store.Write<IResult>(d=>{
-  var r=Authenticate(d,c);if(r==null)return Denied();r.Seen=DateTimeOffset.UtcNow;r.State=x.State=="Idle"?"Idle":"Busy";r.AppliedVersion=x.AppliedVersion;return Results.Ok(r.Theme);
+  var r=Authenticate(d,c);if(r==null)return Denied();foreach(var order in d.Orders.Where(o=>o.Room==r.Id))Rules.Expire(order);r.Seen=DateTimeOffset.UtcNow;r.State=x.State=="Idle"?"Idle":"Busy";r.AppliedVersion=x.AppliedVersion;return Results.Ok(r.Theme);
  }));
  app.MapPost("/api/device/orders",(OrderRequest x,HttpContext c)=>store.Write<IResult>(d=>{
   var r=Authenticate(d,c);if(r==null)return Denied();if(!Guid.TryParse(x.Id,out _))return Results.BadRequest();
@@ -108,12 +108,12 @@ if(!clientMode){
  var store=new Store<ClientData>(Path.Combine(root,"client.json"));
  var http=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false}){Timeout=TimeSpan.FromSeconds(4)};
  var gate=new SemaphoreSlim(1,1);bool online=false;
- async Task<T?> Remote<T>(ClientData d,string path,HttpMethod method,object? body=null){
+ async Task<T?> Remote<T>(ClientData d,string path,HttpMethod method,object? body=null,Action<HttpStatusCode>? status=null){
   using var req=new HttpRequestMessage(method,d.Master.TrimEnd('/')+"/api/device/"+path);req.Headers.Add("X-Room",d.Room);req.Headers.Add("X-Device-Key",d.Key);if(body!=null)req.Content=JsonContent.Create(body);
-  try{using var res=await http.SendAsync(req);if(!res.IsSuccessStatusCode)return default;return await res.Content.ReadFromJsonAsync<T>();}catch{return default;}
+  try{using var res=await http.SendAsync(req);status?.Invoke(res.StatusCode);if(!res.IsSuccessStatusCode)return default;return await res.Content.ReadFromJsonAsync<T>();}catch{return default;}
  }
  app.MapGet("/",()=>Results.Redirect("/guest.html"));
- app.MapGet("/api/client/state",()=>store.Read(d=>new{paired=d.Key!="",d.Room,online,d.Theme,d.Active,d.Stage,d.Captured,d.Error,packages=Rules.Packages(d.Theme),sample=File.Exists(Path.Combine(root,"sample.jpg"))}));
+ app.MapGet("/api/client/state",()=>store.Read(d=>new{paired=d.Key!="",d.Room,online,d.Theme,d.Active,d.Stage,d.Captured,d.NextCapture,d.Error,packages=Rules.Packages(d.Theme),sample=File.Exists(Path.Combine(root,"sample.jpg"))}));
  app.MapGet("/api/client/qr",()=>store.Read<IResult>(d=>d.Active is {State:"Pending"} o?Results.File(DemoPayments.Qr(o),"image/png"):Results.NotFound()));
  app.MapGet("/api/client/photo/{name}",(string name)=>store.Read<IResult>(d=>{
   if(d.Active==null||!System.Text.RegularExpressions.Regex.IsMatch(name,"^(photo-[1-4]|print)\\.jpg$"))return Results.NotFound();
@@ -150,7 +150,9 @@ if(!clientMode){
     d=store.Write(s=>{s.Active=new Order{Id=Guid.NewGuid().ToString(),Room=s.Room,PackageId=pack.Id,Price=pack.Price,Version=s.Theme.Version,Snapshot=s.Theme with{Price=pack.Price,Shots=pack.Shots},State="Creating"};s.Stage="Waiting";s.Captured=0;s.Error="";return s;});
    }
    if(d.Active!.State=="Creating"){
-    var o=await Remote<Order>(d,"orders",HttpMethod.Post,new OrderRequest(d.Active.Id,d.Active.Version,d.Active.PackageId));if(o==null)return Results.StatusCode(503);
+    HttpStatusCode? status=null;
+    var o=await Remote<Order>(d,"orders",HttpMethod.Post,new OrderRequest(d.Active.Id,d.Active.Version,d.Active.PackageId),code=>status=code);
+    if(o==null){if(status==HttpStatusCode.Conflict||status==HttpStatusCode.BadRequest){store.Write(x=>{x.Active=null;x.Stage="Idle";return true;});return Results.Conflict(new{error="Refresh configuration or check active order at Master"});}return Results.StatusCode(503);}
     store.Write(s=>{s.Active=o;return true;});
    }
    return Results.Ok();

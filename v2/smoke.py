@@ -40,18 +40,39 @@ with tempfile.TemporaryDirectory() as tmp:
         request(5081,'/api/client/start',{})
         s=request(5081,'/api/client/state');oid=s['active']['id'];assert s['active']['state']=='Pending'
         request(5081,'/api/client/capture',{},expected=409)
-        request(5080,'/api/admin/demo-confirm/'+oid,{},admin)
-        request(5080,'/api/admin/demo-confirm/'+oid,{},admin)
+        for scenario,code in [('wrong-amount',422),('wrong-signature',401),('wrong-order',422)]:
+            request(5080,'/api/admin/demo-payment/'+oid,{'scenario':scenario},admin,expected=code)
+            assert request(5081,'/api/client/state')['active']['state']=='Pending'
+        with urllib.request.urlopen('http://127.0.0.1:5081/api/client/qr') as qr:
+            assert qr.read(8)==b'\x89PNG\r\n\x1a\n'
+        request(5080,'/api/admin/demo-payment/'+oid,{'scenario':'valid'},admin)
+        request(5080,'/api/admin/demo-payment/'+oid,{'scenario':'duplicate'},admin)
         wait(lambda:request(5081,'/api/client/state')['active']['state']=='Authorized')
         request(5081,'/api/client/capture',{})
         publish('all','Next version',0)
         wait(lambda:request(5082,'/api/client/state')['theme']['version']==3)
         assert request(5081,'/api/client/state')['theme']['version']==2
+        wait(lambda:request(5081,'/api/client/state')['stage']=='Review')
+        with urllib.request.urlopen('http://127.0.0.1:5081/api/client/photo/print.jpg') as img:
+            assert img.read(2)==b'\xff\xd8'
         request(5081,'/api/client/finish',{})
         wait(lambda:request(5081,'/api/client/state')['theme']['version']==3)
         request(5082,'/api/client/start',{})
         assert request(5082,'/api/client/state')['active']['state']=='Authorized'
-        request(5082,'/api/client/capture',{});request(5082,'/api/client/finish',{})
+        request(5082,'/api/client/capture',{})
+        wait(lambda:request(5082,'/api/client/state')['stage']=='Review')
+        request(5082,'/api/client/finish',{})
+        request(5082,'/api/client/start',{'packageId':'plus'})
+        order=request(5082,'/api/client/state')['active']
+        assert order['price']==20000 and order['snapshot']['shots']==4
+        request(5080,'/api/admin/demo-payment/'+order['id'],{'scenario':'expire'},admin)
+        wait(lambda:request(5082,'/api/client/state')['active']['state']=='Expired')
+        request(5080,'/api/admin/demo-payment/'+order['id'],{'scenario':'valid'},admin,expected=409)
+        request(5082,'/api/client/capture',{},expected=409)
+        request(5082,'/api/client/cancel',{})
+        events=request(5080,'/api/admin/state',client=admin)['paymentEvents']
+        assert sum(e['outcome']=='Verified' for e in events)==1
+        assert any(e['outcome']=='Duplicate' for e in events)
         assert request(5080,'/api/admin/state',client=admin)['total']==2
         print('PASS: admin authorization, 2 room pairing, config publish, paid demo gate, duplicate confirmation, deferred config, free order and completion')
     finally:
