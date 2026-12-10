@@ -17,7 +17,16 @@ public record OrderRequest(string Id,int Version,string PackageId="basic");
 public record StartRequest(string PackageId="basic");
 public record DemoPaymentRequest(string Scenario="valid");
 public record DemoWebhook(string OrderId,string LinkId,string Reference,int Amount,string Status,string Signature);
-public record Package(string Id,string Name,int Shots,int Price);
+public record Package(string Id,string Name,int Shots,int Price,int Slots=0,int IncludedPrints=1,int MaxDesigns=5);
+public record FrameRequest(string Frame);
+public record DesignRequest(string? Id,string Name,string Frame,int[] Slots,string[] Filters,int Revision=0);
+public record Design(string Id,string Name,string Frame,int[] Slots,string[] Filters,int Revision);
+public record RetakeRequest(int[] Photos);
+public record PrintSelection(string DesignId,int Copies);
+public record CheckoutRequest(PrintSelection[] Selections);
+public record CheckoutItem(string DesignId,int Revision,int Copies);
+public record RetakeMapping(int Original,int Replacement);
+public record CompletedSession(string OrderId,int Captured,List<Design> Designs,List<CheckoutItem> Checkout,List<RetakeMapping> Retakes,DateTimeOffset CompletedAt);
 public record LoginRequest(string Password);
 public sealed class Room {
  public string Id {get;set;}="";
@@ -39,6 +48,9 @@ public sealed class Order {
  public GuestTheme Snapshot {get;set;}=new();
  public string State {get;set;}="Pending";
  public string PackageId {get;set;}="basic";
+ public int SlotCount {get;set;}
+ public int IncludedPrints {get;set;}=1;
+ public int MaxDesigns {get;set;}=5;
  public string LinkId {get;set;}="";
  public DateTimeOffset Expires {get;set;}=DateTimeOffset.UtcNow.AddMinutes(5);
  public string PaymentReference {get;set;}="";
@@ -63,6 +75,14 @@ public sealed class ClientData {
  public Order? Active {get;set;}
  public string Stage {get;set;}="Idle";
  public int Captured {get;set;}
+ public string InitialFrame {get;set;}="";
+ public List<Design> Designs {get;set;}=[];
+ public List<CheckoutItem> Checkout {get;set;}=[];
+ public int[] RetakeTargets {get;set;}=[];
+ public int RetakeDone {get;set;}
+ public bool RetakeUsed {get;set;}
+ public List<RetakeMapping> Retakes {get;set;}=[];
+ public List<CompletedSession> CompletedSessions {get;set;}=[];
  public DateTimeOffset NextCapture {get;set;}
  public string Error {get;set;}="";
 }
@@ -71,7 +91,7 @@ public static class Rules {
  public static bool ValidRoomId(string? id)=>id!=null&&System.Text.RegularExpressions.Regex.IsMatch(id,@"\A[0-9]{2,12}\z");
  public static bool ValidRoomName(string? name)=>name!=null&&name.Trim().Length is >0 and <=80&&!name.Any(char.IsControl);
  public static Package[] Packages(GuestTheme t)=>t.Catalog??[new("basic","Classic",t.Shots,t.Price),new("plus","Premium",4,Math.Min(10000000,t.Price+20000))];
- public static bool ValidCatalog(Package[]? p)=>p!=null&&p.Length is >0 and <=100&&p.All(x=>x!=null&&x.Id!=null&&System.Text.RegularExpressions.Regex.IsMatch(x.Id,@"\A[a-z0-9_-]{1,40}\z")&&ValidRoomName(x.Name)&&x.Shots is >=1 and <=4&&x.Price is >=0 and <=10000000)&&p.Select(x=>x.Id).Distinct(StringComparer.Ordinal).Count()==p.Length;
+ public static bool ValidCatalog(Package[]? p)=>p!=null&&p.Length is >0 and <=100&&p.All(x=>x!=null&&x.Id!=null&&System.Text.RegularExpressions.Regex.IsMatch(x.Id,@"\A[a-z0-9_-]{1,40}\z")&&ValidRoomName(x.Name)&&x.Shots is >=1 and <=8&&x.Price is >=0 and <=10000000&&x.Slots>=0&&x.Slots<=Math.Min(4,x.Shots)&&x.IncludedPrints is >=1 and <=10&&x.MaxDesigns is >=1 and <=10)&&p.Select(x=>x.Id).Distinct(StringComparer.Ordinal).Count()==p.Length;
  public static ThemeOverride Diff(GuestTheme room,GuestTheme global)=>new(
   room.Title==global.Title?null:room.Title,room.Background==global.Background?null:room.Background,
   room.Image==global.Image?null:room.Image,room.Seconds==global.Seconds?null:room.Seconds,
@@ -84,7 +104,7 @@ public static class Rules {
 
  public static bool Same(string a,string b)=>CryptographicOperations.FixedTimeEquals(System.Text.Encoding.UTF8.GetBytes(a),System.Text.Encoding.UTF8.GetBytes(b));
  public static string PasswordHash(string password,string salt)=>Convert.ToHexString(Rfc2898DeriveBytes.Pbkdf2(password,Convert.FromHexString(salt),600000,HashAlgorithmName.SHA256,32));
- public static bool ValidTheme(PublishRequest x)=>x.Title!=null && x.Background!=null && x.Image!=null && x.Title.Length is >0 and <=100 && System.Text.RegularExpressions.Regex.IsMatch(x.Background,"^#[0-9a-fA-F]{6}$") && x.Seconds is >=1 and <=15 && x.Shots is >=1 and <=4 && x.Price is >=0 and <=10000000 && (x.Image=="" || ValidImage(x.Image));
+ public static bool ValidTheme(PublishRequest x)=>x.Title!=null && x.Background!=null && x.Image!=null && x.Title.Length is >0 and <=100 && System.Text.RegularExpressions.Regex.IsMatch(x.Background,"^#[0-9a-fA-F]{6}$") && x.Seconds is >=1 and <=15 && x.Shots is >=1 and <=8 && x.Price is >=0 and <=10000000 && (x.Image=="" || ValidImage(x.Image));
  static bool ValidImage(string image){
   if(image.Length>2800000)return false;
   var split=image.IndexOf(','); if(split<0)return false;

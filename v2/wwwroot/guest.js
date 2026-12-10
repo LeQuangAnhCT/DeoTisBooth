@@ -10,16 +10,16 @@ function render(){
  if(!s.paired||reconfigure)return;
  const o=s.active,t=o?.snapshot||s.theme,stage=s.stage,id=o?.id||'';
  $('title').textContent=t.title;$('guest').style.backgroundColor=t.background;$('guest').style.backgroundImage=t.image?'url("'+t.image+'")':'';
- const waiting=o?.state==='Pending',expired=o?.state==='Expired'||o?.state==='Cancelled',review=stage==='Review',capturing=stage==='Capturing',error=stage==='CaptureError';
- $('steps').textContent=!o?'01 / CHỌN GÓI':waiting?'02 / THANH TOÁN':review||stage==='Finishing'?'04 / NHẬN ẢNH':'03 / CHỤP ẢNH';
+ const waiting=o?.state==='Pending',expired=o?.state==='Expired'||o?.state==='Cancelled',review=stage==='Review',delivery=stage==='Delivery'||stage==='Finishing',capturing=stage==='Capturing'||stage==='Retaking',error=stage==='CaptureError',frameSelection=o?.state==='Authorized'&&stage==='Waiting';
+ $('steps').textContent=!o?'01 / CHỌN GÓI':waiting?'02 / THANH TOÁN':delivery?'05 / NHẬN ẢNH':review?'04 / THIẾT KẾ':frameSelection?'03 / CHỌN KHUNG':'03 / CHỤP ẢNH';
  show('packages',!o);show('sampleSettings',!o);
  if(!o){
   if(!s.packages.some(p=>p.id===selected))selected=s.packages[0]?.id||'';
-  $('packages').replaceChildren(...s.packages.map(p=>{const b=document.createElement('button');b.className='package '+(p.id===selected?'chosen':'');const h=document.createElement('b');h.textContent=p.name;const v=document.createElement('strong');v.textContent=p.price?money(p.price):'Miễn phí';const sub=document.createElement('span');sub.textContent=p.shots+' ảnh · 1 ảnh ghép 4×6';b.append(h,v,sub);b.onclick=()=>{selected=p.id;render()};b.disabled=requesting;return b}));
+  $('packages').replaceChildren(...s.packages.map(p=>{const b=document.createElement('button');b.className='package '+(p.id===selected?'chosen':'');const h=document.createElement('b');h.textContent=p.name;const v=document.createElement('strong');v.textContent=p.price?money(p.price):'Miễn phí';const sub=document.createElement('span');sub.textContent=p.shots+' ảnh · '+(p.slots||Math.min(4,p.shots))+' ô · '+(p.includedPrints||1)+' bản in';b.append(h,v,sub);b.onclick=()=>{selected=p.id;render()};b.disabled=requesting;return b}));
   $('source').textContent=s.sample?'Đang dùng ảnh bạn đã chọn':'Đang dùng camera ảnh mẫu tích hợp';
  }
  show('start',!o||o.state==='Creating');$('start').textContent=o?'Thử tạo đơn lại':'Tiếp tục';$('start').disabled=!s.online||requesting;
- show('capture',o?.state==='Authorized'&&stage==='Waiting');show('cancel',waiting||expired);show('retry',error);show('finish',review||stage==='Finishing');['capture','cancel','retry','finish'].forEach(k=>$(k).disabled=requesting);
+ show('frameSelect',frameSelection);if(frameSelection)renderFrames(s);show('capture',frameSelection&&!!s.initialFrame);show('cancel',waiting||expired);show('retry',error);show('finish',delivery);['capture','cancel','retry','finish'].forEach(k=>$(k).disabled=requesting);
  show('payment',waiting);
  if(waiting){if(lastQr!==id){$('qr').src='/api/client/qr?order='+encodeURIComponent(id);lastQr=id;}$('amount').textContent=money(o.price);$('orderId').textContent='Mã đơn: '+id;$('expiry').textContent='Hết hạn: '+new Date(o.expires).toLocaleTimeString('vi-VN');}
  else if(lastQr){$('qr').removeAttribute('src');lastQr='';}
@@ -27,17 +27,18 @@ function render(){
  else if(o.state==='Creating')$('info').textContent='Đang tạo đơn';
  else if(waiting)$('info').textContent='Đang chờ giao dịch được xác thực';
  else if(expired)$('info').textContent='Đơn đã hết hạn hoặc đã hủy. Quay lại chọn gói.';
- else if(stage==='Waiting')$('info').textContent='Đã cấp quyền chụp · '+t.shots+' ảnh';
- else if(capturing)$('info').textContent='Đã chụp '+s.captured+' / '+t.shots+' ảnh';
+ else if(stage==='Waiting')$('info').textContent='Đã cấp quyền chụp · Chọn khung trước khi bắt đầu';
+ else if(capturing)$('info').textContent=stage==='Retaking'?'Đang chụp lại '+s.retakeDone+' / '+s.retakeTargets.length:'Đã chụp '+s.captured+' / '+t.shots+' ảnh';
  else if(error)$('info').textContent='Lỗi xử lý ảnh. Có thể thử lại cùng phiên: '+s.error;
- else if(review)$('info').textContent='Ảnh của bạn đã sẵn sàng!';
+ else if(review)$('info').textContent='Tạo và chọn mẫu ảnh của bạn';
+ else if(stage==='Delivery')$('info').textContent='Sản phẩm mô phỏng đã sẵn sàng';
  else if(stage==='Finishing')$('info').textContent='Đang đồng bộ hoàn tất phiên';
  tick();
- const photoKey=id+':'+s.captured+':'+review;
- if(lastPhotos!==photoKey){lastPhotos=photoKey;$('photos').replaceChildren(...Array.from({length:review?0:s.captured||0},(_,i)=>{const im=document.createElement('img');im.src='/api/client/photo/photo-'+(i+1)+'.jpg?order='+encodeURIComponent(id);im.alt='Ảnh '+(i+1);return im}));}
- show('result',review);if(review&&lastResult!==id){$('printImage').src='/api/client/photo/print.jpg?order='+encodeURIComponent(id);lastResult=id;}else if(!review&&lastResult){$('printImage').removeAttribute('src');lastResult='';}
+ const photoKey=id+':'+s.captured+':'+review+':'+delivery;
+ if(lastPhotos!==photoKey){lastPhotos=photoKey;$('photos').replaceChildren(...Array.from({length:review||delivery?0:s.captured||0},(_,i)=>{const im=document.createElement('img');im.src='/api/client/photo/photo-'+(i+1)+'.jpg?order='+encodeURIComponent(id);im.alt='Ảnh '+(i+1);return im}));}
+ show('studio',review);if(review)renderStudio(s);show('result',delivery);if(delivery)renderDelivery(s);
 }
-function tick(){if(!state||state.stage!=='Capturing'){$('count').textContent='';return;}const n=Math.ceil((Date.parse(state.nextCapture)-Date.now())/1000);$('count').textContent=n>0?n:'…';}
+function tick(){if(!state||state.stage!=='Capturing'&&state.stage!=='Retaking'){$('count').textContent='';return;}const n=Math.ceil((Date.parse(state.nextCapture)-Date.now())/1000);$('count').textContent=n>0?n:'…';}
 async function refresh(){if(loading)return;loading=true;try{state=await api('/api/client/state');render()}catch(e){message(e.message)}finally{loading=false}}
 $('pairMode').onchange=()=>{const secure=$('pairMode').value==='secure';$('master').value=secure?'https://127.0.0.1:5443':'http://127.0.0.1:5080';$('key').minLength=secure?6:64;$('key').maxLength=secure?6:64;$('key').value='';show('fingerprintLabel',secure);$('fingerprint').required=secure;};
 $('rePair').onclick=()=>{if(!state?.active){reconfigure=true;$('room').value=state.room;$('pairMode').value='secure';$('pairMode').onchange();render()}};

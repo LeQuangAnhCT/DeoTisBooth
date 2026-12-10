@@ -80,19 +80,26 @@ with tempfile.TemporaryDirectory() as tmp:
         recovered=request(5081,'/api/client/state')
         assert recovered['active']['id']==oid and recovered['active']['state']=='Authorized'
         assert legacy.read_bytes()==original
+        request(5081,'/api/client/capture',{},expected=409)
+        request(5081,'/api/client/frame',{'frame':'classic'})
         request(5081,'/api/client/capture',{})
         publish('all','Next version',0)
         wait(lambda:request(5082,'/api/client/state')['theme']['version']==3)
         assert request(5081,'/api/client/state')['theme']['version']==2
         wait(lambda:request(5081,'/api/client/state')['stage']=='Review')
-        with urllib.request.urlopen('http://127.0.0.1:5081/api/client/photo/print.jpg') as img:
+        design=request(5081,'/api/client/state')['designs'][0]
+        with urllib.request.urlopen('http://127.0.0.1:5081/api/client/design-photo/'+design['id']+'?order='+oid) as img:
             assert img.read(2)==b'\xff\xd8'
+        request(5081,'/api/client/checkout',{'selections':[{'designId':design['id'],'copies':1}]})
         request(5081,'/api/client/finish',{})
         wait(lambda:request(5081,'/api/client/state')['theme']['version']==3)
         request(5082,'/api/client/start',{})
         assert request(5082,'/api/client/state')['active']['state']=='Authorized'
+        request(5082,'/api/client/frame',{'frame':'ivory'})
         request(5082,'/api/client/capture',{})
         wait(lambda:request(5082,'/api/client/state')['stage']=='Review')
+        design=request(5082,'/api/client/state')['designs'][0]
+        request(5082,'/api/client/checkout',{'selections':[{'designId':design['id'],'copies':1}]})
         request(5082,'/api/client/finish',{})
         request(5082,'/api/client/start',{'packageId':'plus'})
         order=request(5082,'/api/client/state')['active']
@@ -127,8 +134,11 @@ with tempfile.TemporaryDirectory() as tmp:
         wait(lambda:request(5083,'/api/client/state')['theme']['title']=='Global update')
         request(5083,'/api/client/start',{})
         request(5080,'/api/admin/rooms/03/archive',{},admin,expected=409)
+        request(5083,'/api/client/frame',{'frame':'ivory'})
         request(5083,'/api/client/capture',{})
         wait(lambda:request(5083,'/api/client/state')['stage']=='Review')
+        design=request(5083,'/api/client/state')['designs'][0]
+        request(5083,'/api/client/checkout',{'selections':[{'designId':design['id'],'copies':1}]})
         request(5083,'/api/client/finish',{})
         wait(lambda:next(r for r in request(5080,'/api/admin/state',client=admin)['rooms'] if r['id']=='03')['state']=='Idle')
         request(5080,'/api/admin/rooms/03/archive',{},admin)
@@ -156,14 +166,14 @@ with tempfile.TemporaryDirectory() as tmp:
         request(5085,'/api/client/pair',{'master':'http://127.0.0.1:5080','room':'04','key':before['key']},expected=503)
         request(5080,'/api/admin/rooms/04/pair-code',{},admin,expected=409)
         print('PASS: HTTPS fingerprint rejection, one-use code and old credential revocation')
-        catalog={'packages':[{'id':'studio','name':'Studio custom','shots':2,'price':45000}]}
+        catalog={'packages':[{'id':'studio','name':'Studio custom','shots':4,'price':45000,'slots':2,'includedPrints':3,'maxDesigns':5}]}
         request(5080,'/api/admin/packages',catalog,expected=403)
         request(5080,'/api/admin/packages',{'packages':[]},admin,expected=400)
         request(5080,'/api/admin/packages',catalog,admin)
         wait(lambda:request(5084,'/api/client/state')['packages']==catalog['packages'])
         request(5084,'/api/client/start',{'packageId':'studio'})
         paid=request(5084,'/api/client/state')['active']
-        assert paid['price']==45000 and paid['snapshot']['shots']==2
+        assert paid['price']==45000 and paid['snapshot']['shots']==4
         cash='/api/admin/demo-cash/'+paid['id']
         request(5080,cash,{'amount':44000,'confirm':True},admin,expected=422)
         request(5080,cash,{'amount':45000,'confirm':True},admin)
@@ -171,9 +181,36 @@ with tempfile.TemporaryDirectory() as tmp:
         assert duplicate['outcome']=='Duplicate'
         wait(lambda:request(5084,'/api/client/state')['active']['state']=='Authorized')
         assert request(5084,'/api/client/state')['active']['paymentMethod']=='DemoCash'
+        request(5084,'/api/client/frame',{'frame':'classic'})
         request(5084,'/api/client/capture',{})
         wait(lambda:request(5084,'/api/client/state')['stage']=='Review')
+        s=request(5084,'/api/client/state');first=s['designs'][0];order=s['active']['id']
+        assert first['slots']==[1,2]
+        second=request(5084,'/api/client/designs',{'name':'Second','frame':'noir','slots':[3,4],'filters':['mono','warm']})
+        third=request(5084,'/api/client/designs',{'name':'Third','frame':'ivory','slots':[2,3],'filters':['cool','original']})
+        def image(path):
+            with urllib.request.urlopen('http://127.0.0.1:5084'+path+'?order='+order) as r:return r.read()
+        original=image('/api/client/photo/photo-1.jpg')
+        request(5084,'/api/client/retake',{'photos':[1]})
+        wait(lambda:request(5084,'/api/client/state')['stage']=='Review')
+        s=request(5084,'/api/client/state')
+        assert s['retakeUsed'] and s['captured']==5 and s['designs'][0]==first
+        assert image('/api/client/photo/photo-1.jpg')==original
+        request(5084,'/api/client/retake',{'photos':[2]},expected=409)
+        second=request(5084,'/api/client/designs',{'id':second['id'],'name':'Second revised','frame':'ivory','slots':[5,4],'filters':['mono','warm'],'revision':1})
+        assert second['revision']==2
+        assert image('/api/client/design-photo/'+second['id'])[:2]==b'\xff\xd8'
+        request(5084,'/api/client/checkout',{'selections':[{'designId':first['id'],'copies':4}]},expected=409)
+        request(5084,'/api/client/checkout',{'selections':[{'designId':first['id'],'copies':2},{'designId':second['id'],'copies':1}]})
+        assert image('/api/client/delivery/'+first['id'])[:2]==b'\xff\xd8'
+        try:
+            image('/api/client/delivery/'+third['id'])
+            raise AssertionError('Unselected design must not be delivered')
+        except urllib.error.HTTPError as e:assert e.code==404
         request(5084,'/api/client/finish',{})
+        archived=db_snapshot('client4')['completedSessions'][-1]
+        assert archived['orderId']==order and len(archived['designs'])==3 and len(archived['checkout'])==2
+        print('PASS: initial frame gate, independent designs, selected retake, revision lock and selected-only local delivery')
         events=request(5080,'/api/admin/state',client=admin)['paymentEvents']
         assert sum(e['outcome']=='DemoCashVerified' for e in events)==1
         print('PASS: per-field inheritance, configurable package catalog and idempotent demo cash')
