@@ -19,6 +19,20 @@ public record DemoPaymentRequest(string Scenario="valid");
 public record DemoWebhook(string OrderId,string LinkId,string Reference,int Amount,string Status,string Signature);
 public record Package(string Id,string Name,int Shots,int Price,int Slots=0,int IncludedPrints=1,int MaxDesigns=5);
 public record FrameRequest(string Frame);
+public record SupportOpenRequest(string Id,string? OrderId,string Reason);
+public record SupportMessageRequest(string Id,string Text);
+public record SupportMessage(string Id,string Sender,string Text,DateTimeOffset At);
+public sealed class SupportTicket {
+ public string Id {get;set;}="";
+ public string Room {get;set;}="";
+ public string? OrderId {get;set;}
+ public string State {get;set;}="Open";
+ public DateTimeOffset Created {get;set;}=DateTimeOffset.UtcNow;
+ public DateTimeOffset Updated {get;set;}=DateTimeOffset.UtcNow;
+ public List<SupportMessage> Messages {get;set;}=[];
+}
+public record GuestSupportRequest(string Reason);
+public record BackupRequest(string Passphrase);
 public record DesignRequest(string? Id,string Name,string Frame,int[] Slots,string[] Filters,int Revision=0);
 public record Design(string Id,string Name,string Frame,int[] Slots,string[] Filters,int Revision);
 public record RetakeRequest(int[] Photos);
@@ -65,6 +79,7 @@ public sealed class MasterData {
  public List<Order> Orders {get;set;}=[];
  public string DemoSecret {get;set;}=Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
  public List<PaymentEvent> PaymentEvents {get;set;}=[];
+ public List<SupportTicket> SupportTickets {get;set;}=[];
 }
 public sealed class ClientData {
  public string Master {get;set;}="";
@@ -83,6 +98,9 @@ public sealed class ClientData {
  public bool RetakeUsed {get;set;}
  public List<RetakeMapping> Retakes {get;set;}=[];
  public List<CompletedSession> CompletedSessions {get;set;}=[];
+ public string SupportId {get;set;}="";
+ public string? SupportOrderId {get;set;}
+ public DateTimeOffset? SupportOpened {get;set;}
  public DateTimeOffset NextCapture {get;set;}
  public string Error {get;set;}="";
 }

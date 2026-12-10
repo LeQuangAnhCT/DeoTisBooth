@@ -6,7 +6,7 @@ function message(m){$('msg').textContent=m}
 async function run(path,body={}){if(requesting)return false;requesting=true;render();try{await api(path,body);message('');return true}catch(e){message('Chưa thực hiện được: '+e.message+' — kiểm tra kết nối hoặc trạng thái đơn.');return false}finally{requesting=false;await refresh()}}
 function render(){
  const s=state;if(!s)return;
- show('pair',!s.paired||reconfigure);show('flow',s.paired&&!reconfigure);$('status').textContent=s.paired?'PHÒNG '+s.room+' · '+(s.online?'MASTER ONLINE':'MASTER OFFLINE'):'CHƯA GHÉP NỐI';
+ show('guestHelp',s.paired&&!reconfigure);if(typeof syncGuestSupportContext==='function')syncGuestSupportContext(s);show('pair',!s.paired||reconfigure);show('flow',s.paired&&!reconfigure);$('status').textContent=s.paired?'PHÒNG '+s.room+' · '+(s.online?'MASTER ONLINE':'MASTER OFFLINE'):'CHƯA GHÉP NỐI';
  if(!s.paired||reconfigure)return;
  const o=s.active,t=o?.snapshot||s.theme,stage=s.stage,id=o?.id||'';
  $('title').textContent=t.title;$('guest').style.backgroundColor=t.background;$('guest').style.backgroundImage=t.image?'url("'+t.image+'")':'';

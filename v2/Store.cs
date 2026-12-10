@@ -103,6 +103,35 @@ public sealed class Store<T> where T : class, new()
             : throw new InvalidDataException("Missing application state");
     }
 
+    // SQLite online backup API: consistent snapshot including committed WAL.
+    public byte[] ExportSnapshot()
+    {
+        lock (gate)
+        {
+            var temp = Path.Combine(Path.GetTempPath(), "deotis-" + Guid.NewGuid().ToString("N") + ".sqlite3");
+            try
+            {
+                using (var source = Open())
+                using (var target = new SqliteConnection(new SqliteConnectionStringBuilder
+                { DataSource = temp, Mode = SqliteOpenMode.ReadWriteCreate, Pooling = false }.ToString()))
+                {
+                    target.Open();
+                    source.BackupDatabase(target);
+                    using var cmd = target.CreateCommand();
+                    cmd.CommandText = "PRAGMA journal_mode=DELETE";
+                    cmd.ExecuteScalar();
+                }
+                if(new FileInfo(temp).Length > BackupEnvelope.MaxBytes)throw new InvalidDataException("Database too large for preview backup");
+                return File.ReadAllBytes(temp);
+            }
+            finally
+            {
+                foreach(var file in new[]{temp,temp+"-wal",temp+"-shm",temp+"-journal"})
+                    try{File.Delete(file);}catch{}
+            }
+        }
+    }
+
     public R Read<R>(Func<T, R> action)
     {
         lock (gate)

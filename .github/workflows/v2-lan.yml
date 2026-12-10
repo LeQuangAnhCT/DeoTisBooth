@@ -37,9 +37,9 @@ jobs:
           }
       - uses: actions/upload-artifact@v4
         with:
-          name: DeoTisBooth-Master-Desktop-Preview8
+          name: DeoTisBooth-Master-Desktop-Preview9
           path: out/gui-master/
       - uses: actions/upload-artifact@v4
         with:
-          name: DeoTisBooth-Client-Desktop-Preview8
+          name: DeoTisBooth-Client-Desktop-Preview9
           path: out/gui-client/

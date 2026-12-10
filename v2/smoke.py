@@ -211,6 +211,37 @@ with tempfile.TemporaryDirectory() as tmp:
         archived=db_snapshot('client4')['completedSessions'][-1]
         assert archived['orderId']==order and len(archived['designs'])==3 and len(archived['checkout'])==2
         print('PASS: initial frame gate, independent designs, selected retake, revision lock and selected-only local delivery')
+        ticket=request(5084,'/api/client/support/open',{'reason':'Need help'})
+        tid=ticket['id']
+        assert ticket['room']=='04'
+        request(5080,'/api/admin/support',expected=403)
+        import uuid
+        reply={'id':str(uuid.uuid4()),'text':'Support response'}
+        request(5080,'/api/admin/support/'+tid+'/reply',reply,admin)
+        request(5080,'/api/admin/support/'+tid+'/reply',reply,admin)
+        chat=request(5084,'/api/client/support')['ticket']
+        assert len(chat['messages'])==2 and chat['messages'][-1]['sender']=='Admin'
+        assert request(5082,'/api/client/support')['ticket'] is None
+        request(5084,'/api/client/support/close',{})
+        assert request(5084,'/api/client/support')['ticket'] is None
+        assert next(t for t in request(5080,'/api/admin/support',client=admin) if t['id']==tid)['state']=='Closed'
+        # Encrypted online database snapshot and fresh-directory restore.
+        backup=Path(tmp)/'test.dtbackup'
+        req=urllib.request.Request('http://127.0.0.1:5080/api/admin/backup/export',data=json.dumps({'passphrase':'test-backup-passphrase'}).encode(),headers={'Content-Type':'application/json'})
+        with admin.open(req,timeout=30) as r:backup.write_bytes(r.read())
+        assert backup.read_bytes().startswith(b'DEOTISDB1M')
+        restore=Path(tmp)/'restored'
+        env=dict(os.environ,DEOTIS_MODE='master',DEOTIS_DATA=str(restore),DEOTIS_NO_BROWSER='1')
+        exe=Path('out/master/DeoTisBooth-Master.exe').resolve()
+        bad=subprocess.run([str(exe),'--restore-db',str(backup)],env=env,input='wrong-passphrase\n',text=True,timeout=30)
+        assert bad.returncode!=0 and not (restore/'master.sqlite3').exists()
+        good=subprocess.run([str(exe),'--restore-db',str(backup)],env=env,input='test-backup-passphrase\n',text=True,timeout=30)
+        assert good.returncode==0
+        with closing(sqlite3.connect(str(restore/'master.sqlite3'))) as con:
+            restored=json.loads(con.execute('SELECT payload FROM app_state WHERE id=1').fetchone()[0])
+            assert any(o['id']==order and o['state']=='Completed' for o in restored['orders'])
+            assert any(t['id']==tid and t['state']=='Closed' for t in restored['supportTickets'])
+        print('PASS: isolated room support chat, duplicate reply, encrypted snapshot and fresh-folder restore')
         events=request(5080,'/api/admin/state',client=admin)['paymentEvents']
         assert sum(e['outcome']=='DemoCashVerified' for e in events)==1
         print('PASS: per-field inheritance, configurable package catalog and idempotent demo cash')

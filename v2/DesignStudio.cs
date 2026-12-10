@@ -46,6 +46,7 @@ public static class Studio
         d.RetakeUsed = false;
         d.Retakes.Clear();
         d.Captured = 0;
+        SupportRules.Clear(d);
     }
 
     public static void Archive(ClientData d)

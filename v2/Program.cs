@@ -8,6 +8,16 @@ var mode=Environment.GetEnvironmentVariable("DEOTIS_MODE")??(Environment.Process
 var clientMode=mode.Equals("client",StringComparison.OrdinalIgnoreCase);
 var port=int.TryParse(Environment.GetEnvironmentVariable("DEOTIS_PORT"),out var p)?p:clientMode?5081:5080;
 var root=Environment.GetEnvironmentVariable("DEOTIS_DATA")??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DeoTisBooth",clientMode?"Client":"Master");
+if(args.Length>0&&args[0]=="--restore-db"){
+ if(clientMode||args.Length!=2||string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DEOTIS_DATA"))){Console.Error.WriteLine("Restore requires Master mode, --restore-db <file>, and explicit DEOTIS_DATA pointing to a fresh folder.");Environment.ExitCode=2;return;}
+ try{
+  Console.WriteLine("Enter backup passphrase (input redirected or hidden):");
+  string pass;
+  if(Console.IsInputRedirected)pass=Console.ReadLine()??"";
+  else{var chars=new System.Text.StringBuilder();while(true){var k=Console.ReadKey(true);if(k.Key==ConsoleKey.Enter)break;if(k.Key==ConsoleKey.Backspace){if(chars.Length>0)chars.Length--;}else if(!char.IsControl(k.KeyChar)&&chars.Length<200)chars.Append(k.KeyChar);}Console.WriteLine();pass=chars.ToString();}
+  BackupEnvelope.RestoreMaster(root,args[1],pass);Console.WriteLine("Database restored to fresh folder. Do not connect rooms until identity/order reconciliation.");
+ }catch(Exception e){Console.Error.WriteLine("Restore failed: "+e.Message);Environment.ExitCode=1;}return;
+}
 var tlsPort=int.TryParse(Environment.GetEnvironmentVariable("DEOTIS_TLS_PORT"),out var tp)?tp:5443;
 var legacyLan=Environment.GetEnvironmentVariable("DEOTIS_ALLOW_LEGACY_LAN")=="1";
 using var masterCert=!clientMode&&OperatingSystem.IsWindows()?LanIdentity.LoadOrCreate(root):null;
@@ -171,6 +181,38 @@ if(!clientMode){
  Room? Authenticate(MasterData d,HttpContext c){
   var room=c.Request.Headers["X-Room"].ToString();var key=c.Request.Headers["X-Device-Key"].ToString();return d.Rooms.Find(r=>r.Enabled&&(!r.SecureOnly||c.Request.IsHttps)&&r.Id==room&&Rules.Same(r.Key,key));
  }
+ app.MapPost("/api/admin/backup/export",(BackupRequest x,HttpContext c)=>{
+  if(!Admin(c))return Denied();if(!BackupEnvelope.ValidPassphrase(x.Passphrase))return Results.BadRequest();
+  try{return Results.File(BackupEnvelope.Seal(store.ExportSnapshot(),x.Passphrase),"application/octet-stream","DeoTis-Master-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+".dtbackup");}
+  catch(InvalidDataException){return Results.StatusCode(413);}
+ });
+ app.MapGet("/api/admin/support",(HttpContext c)=>!Admin(c)?Denied():Results.Ok(store.Write(d=>{foreach(var t in d.SupportTickets)SupportRules.Expire(t);return d.SupportTickets.OrderByDescending(t=>t.Updated).Take(100).ToList();})));
+ app.MapPost("/api/admin/support/{id}/reply",(string id,SupportMessageRequest x,HttpContext c)=>{
+  if(!Admin(c))return Denied();return store.Write<IResult>(d=>{var t=d.SupportTickets.Find(t=>t.Id==id);return t==null?Results.NotFound():SupportRules.Add(t,x,"Admin");});
+ });
+ app.MapPost("/api/admin/support/{id}/close",(string id,HttpContext c)=>{
+  if(!Admin(c))return Denied();return store.Write<IResult>(d=>{var t=d.SupportTickets.Find(t=>t.Id==id);if(t==null)return Results.NotFound();if(t.State!="Closed")SupportRules.Close(t);return Results.Ok();});
+ });
+ app.MapPost("/api/device/support/open",(SupportOpenRequest x,HttpContext c)=>store.Write<IResult>(d=>{
+  var r=Authenticate(d,c);if(r==null)return Denied();
+  if(!SupportRules.ValidId(x.Id)||!SupportRules.ValidText(x.Reason))return Results.BadRequest();
+  var existing=d.SupportTickets.Find(t=>t.Id==x.Id);
+  if(existing!=null)return existing.Room==r.Id&&existing.OrderId==x.OrderId?Results.Ok(existing):Denied();
+  if(x.OrderId!=null&&!d.Orders.Any(o=>o.Id==x.OrderId&&o.Room==r.Id&&(o.State=="Pending"||o.State=="Authorized")))return Results.Conflict();
+  foreach(var t in d.SupportTickets.Where(t=>t.Room==r.Id&&t.State=="Open"))SupportRules.Expire(t);
+  if(d.SupportTickets.Count(t=>t.Room==r.Id&&t.State=="Open")>=3)return Results.StatusCode(429);
+  var ticket=new SupportTicket{Id=x.Id,Room=r.Id,OrderId=x.OrderId};
+  ticket.Messages.Add(new(Guid.NewGuid().ToString(),"Guest",x.Reason.Trim(),DateTimeOffset.UtcNow));d.SupportTickets.Add(ticket);return Results.Ok(ticket);
+ }));
+ app.MapGet("/api/device/support/{id}",(string id,HttpContext c)=>store.Write<IResult>(d=>{
+  var r=Authenticate(d,c);if(r==null)return Denied();var t=d.SupportTickets.Find(t=>t.Id==id&&t.Room==r.Id);if(t==null)return Results.NotFound();SupportRules.Expire(t);return Results.Ok(t);
+ }));
+ app.MapPost("/api/device/support/{id}/message",(string id,SupportMessageRequest x,HttpContext c)=>store.Write<IResult>(d=>{
+  var r=Authenticate(d,c);if(r==null)return Denied();var t=d.SupportTickets.Find(t=>t.Id==id&&t.Room==r.Id);return t==null?Results.NotFound():SupportRules.Add(t,x,"Guest");
+ }));
+ app.MapPost("/api/device/support/{id}/close",(string id,HttpContext c)=>store.Write<IResult>(d=>{
+  var r=Authenticate(d,c);if(r==null)return Denied();var t=d.SupportTickets.Find(t=>t.Id==id&&t.Room==r.Id);if(t==null)return Results.NotFound();if(t.State!="Closed")SupportRules.Close(t);return Results.Ok(t);
+ }));
  app.MapPost("/api/device/heartbeat",(Heartbeat x,HttpContext c)=>store.Write<IResult>(d=>{
   var r=Authenticate(d,c);if(r==null)return Denied();foreach(var order in d.Orders.Where(o=>o.Room==r.Id))Rules.Expire(order);r.Seen=DateTimeOffset.UtcNow;r.State=x.State=="Idle"?"Idle":"Busy";r.AppliedVersion=x.AppliedVersion;return Results.Ok(r.Theme);
  }));
@@ -190,6 +232,7 @@ if(!clientMode){
   if(action=="complete"&&o.State=="Authorized")o.State="Completed";
   else if(action=="cancel"&&o.State=="Pending")o.State="Cancelled";
   else if(!(action=="complete"&&o.State=="Completed"||action=="cancel"&&(o.State=="Cancelled"||o.State=="Expired")))return Results.Conflict();
+  if(o.State=="Completed"||o.State=="Cancelled"||o.State=="Expired")foreach(var t in d.SupportTickets.Where(t=>t.OrderId==o.Id&&t.State=="Open"))SupportRules.Close(t);
   return Results.Ok(o);
  }));
 }else{
@@ -201,6 +244,50 @@ if(!clientMode){
   try{using var pinned=d.Master.StartsWith("https://",StringComparison.OrdinalIgnoreCase)?LanIdentity.PinnedClient(d.Fingerprint):null;using var res=await (pinned??http).SendAsync(req);status?.Invoke(res.StatusCode);if(!res.IsSuccessStatusCode)return default;return await res.Content.ReadFromJsonAsync<T>();}catch{return default;}
  }
  app.MapGet("/",()=>Results.Redirect("/guest.html"));
+ app.MapGet("/api/client/support",async()=>{
+  var d=store.Read(d=>d);if(d.SupportId==""||d.SupportOrderId!=d.Active?.Id)return Results.Ok(new{ticket=(SupportTicket?)null});
+  if(d.SupportOrderId==null&&d.SupportOpened<DateTimeOffset.UtcNow.AddMinutes(-10))return Results.Ok(new{ticket=(SupportTicket?)null});
+  var t=await Remote<SupportTicket>(d,"support/"+d.SupportId,HttpMethod.Get);
+  if(t==null)return Results.StatusCode(503);
+  // Re-read context after network I/O so a previous guest's response cannot
+  // become visible after a session transition.
+  if(!store.Read(s=>s.SupportId==d.SupportId&&s.Active?.Id==d.SupportOrderId))return Results.Ok(new{ticket=(SupportTicket?)null});
+  return Results.Ok(new{ticket=t});
+ });
+ app.MapPost("/api/client/support/open",async(GuestSupportRequest x)=>{
+  if(!SupportRules.ValidText(x.Reason))return Results.BadRequest();
+  await gate.WaitAsync();try{
+   var d=store.Read(d=>d);if(d.Key==""||!online)return Results.StatusCode(503);
+   if(d.SupportId!=""&&d.SupportOrderId==d.Active?.Id&&(d.SupportOrderId!=null||d.SupportOpened>=DateTimeOffset.UtcNow.AddMinutes(-10))){
+    var existing=await Remote<SupportTicket>(d,"support/"+d.SupportId,HttpMethod.Get);
+    if(existing?.State=="Open")return Results.Ok(existing);
+   }
+   // Persist context before opening the ticket; retries use the same UUID
+   // unless the previous ticket was confirmed closed or has expired.
+   if(d.SupportId==""||d.SupportOrderId!=d.Active?.Id||d.SupportOpened<DateTimeOffset.UtcNow.AddMinutes(-10)){
+    d=store.Write(s=>{s.SupportId=Guid.NewGuid().ToString();s.SupportOrderId=s.Active?.Id;s.SupportOpened=DateTimeOffset.UtcNow;return s;});
+   }
+   var t=await Remote<SupportTicket>(d,"support/open",HttpMethod.Post,new SupportOpenRequest(d.SupportId,d.SupportOrderId,x.Reason));
+   if(t==null)return Results.StatusCode(503);
+   if(t.State=="Closed"){store.Write(s=>{SupportRules.Clear(s);return true;});return Results.Conflict(new{error="Ticket closed; open a new request"});}
+   return Results.Ok(t);
+  }finally{gate.Release();}
+ });
+ app.MapPost("/api/client/support/message",async(SupportMessageRequest x)=>{
+  if(!SupportRules.ValidId(x.Id)||!SupportRules.ValidText(x.Text))return Results.BadRequest();
+  await gate.WaitAsync();try{
+   var d=store.Read(d=>d);if(d.SupportId==""||d.SupportOrderId!=d.Active?.Id)return Results.Conflict();
+   if(d.SupportOrderId==null&&d.SupportOpened<DateTimeOffset.UtcNow.AddMinutes(-10))return Results.Conflict();
+   var t=await Remote<SupportTicket>(d,"support/"+d.SupportId+"/message",HttpMethod.Post,x);return t==null?Results.StatusCode(503):Results.Ok(t);
+  }finally{gate.Release();}
+ });
+ app.MapPost("/api/client/support/close",async()=>{
+  await gate.WaitAsync();try{
+   var d=store.Read(d=>d);
+   if(d.SupportId!="")await Remote<SupportTicket>(d,"support/"+d.SupportId+"/close",HttpMethod.Post);
+   store.Write(s=>{SupportRules.Clear(s);return true;});return Results.Ok();
+  }finally{gate.Release();}
+ });
  app.MapGet("/api/client/state",()=>store.Read(d=>new{paired=d.Key!="",secure=d.Fingerprint!="",d.Room,online,d.Theme,d.Active,d.Stage,d.Captured,d.NextCapture,d.Error,d.InitialFrame,d.Designs,d.Checkout,d.RetakeTargets,d.RetakeDone,d.RetakeUsed,d.Retakes,frames=Studio.Frames,filters=Studio.Filters,packages=Rules.Packages(d.Theme),sample=File.Exists(Path.Combine(root,"sample.jpg"))}));
  app.MapGet("/api/client/qr",()=>store.Read<IResult>(d=>d.Active is {State:"Pending"} o?Results.File(DemoPayments.Qr(o),"image/png"):Results.NotFound()));
  app.MapGet("/api/client/photo/{name}",(string name,HttpContext c)=>store.Read<IResult>(d=>{
