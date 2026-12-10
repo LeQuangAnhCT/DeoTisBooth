@@ -42,6 +42,8 @@ bool Admin(HttpContext c)=>c.Request.Cookies.TryGetValue("dt_admin",out var toke
 IResult Denied()=>Results.StatusCode(403);
 if(!clientMode){
  var store=new Store<MasterData>(Path.Combine(root,"master.json"));
+ // Upgrade old preview orders without resetting configuration.
+ store.Write(d=>{foreach(var o in d.Orders.Where(o=>o.LinkId=="")){o.LinkId=Guid.NewGuid().ToString("N");if(o.State=="Pending")o.Expires=DateTimeOffset.UtcNow.AddMinutes(5);}return true;});
  var attempts=new Queue<DateTimeOffset>();var authLock=new object();
  app.MapGet("/",()=>Results.Redirect("/admin.html"));
  app.MapGet("/api/auth/status",(HttpContext c)=>new{setup=store.Read(d=>d.Hash==""),authenticated=Admin(c)});
@@ -61,14 +63,22 @@ if(!clientMode){
   }
  });
  app.MapPost("/api/auth/logout",(HttpContext c)=>{if(c.Request.Cookies.TryGetValue("dt_admin",out var token))sessions.TryRemove(token,out _);c.Response.Cookies.Delete("dt_admin");return Results.Ok();});
- app.MapGet("/api/admin/state",(HttpContext c)=>!Admin(c)?Denied():Results.Ok(store.Read(d=>new{rooms=d.Rooms.Select(r=>new{r.Id,r.Key,r.State,online=Rules.Online(r),r.AppliedVersion,r.Theme}),orders=d.Orders.OrderByDescending(o=>o.Created).Take(100),total=d.Orders.Count(o=>o.State=="Completed")})));
+ app.MapGet("/api/admin/state",(HttpContext c)=>!Admin(c)?Denied():Results.Ok(store.Read(d=>new{rooms=d.Rooms.Select(r=>new{r.Id,r.Key,r.State,online=Rules.Online(r),r.AppliedVersion,r.Theme}),orders=d.Orders.OrderByDescending(o=>o.Created).Take(100),paymentEvents=d.PaymentEvents.TakeLast(100).Reverse(),total=d.Orders.Count(o=>o.State=="Completed")})));
  app.MapPost("/api/admin/publish",(PublishRequest x,HttpContext c)=>{
   if(!Admin(c))return Denied();if(!Rules.ValidTheme(x)||x.Target!="all"&&x.Target!="01"&&x.Target!="02")return Results.BadRequest();
   return Results.Ok(store.Write(d=>{foreach(var r in d.Rooms.Where(r=>x.Target=="all"||r.Id==x.Target))r.Theme=new(x.Title,x.Background,x.Image,x.Seconds,x.Shots,x.Price,r.Theme.Version+1);return true;}));
  });
- app.MapPost("/api/admin/demo-confirm/{id}",(string id,HttpContext c)=>{
+ IResult ProcessWebhook(MasterData d,DemoWebhook e){var result=DemoPayments.Apply(d,e);return Results.Json(new{outcome=result.Outcome},statusCode:result.Code);}
+ app.MapPost("/api/payment/demo-webhook",(DemoWebhook e)=>store.Write<IResult>(d=>ProcessWebhook(d,e)));
+ app.MapPost("/api/admin/demo-payment/{id}",(string id,DemoPaymentRequest x,HttpContext c)=>{
   if(!Admin(c))return Denied();
-  return store.Write<IResult>(d=>{var o=d.Orders.Find(o=>o.Id==id);if(o==null)return Results.NotFound();if(o.State=="Pending")o.State="Authorized";return Results.Ok(new{o.State});});
+  return store.Write<IResult>(d=>{
+   var o=d.Orders.Find(o=>o.Id==id);if(o==null)return Results.NotFound();
+   if(x.Scenario=="expire"){if(o.State!="Pending")return Results.Conflict();o.Expires=DateTimeOffset.UtcNow;Rules.Expire(o);return Results.Ok(new{outcome="Expired"});}
+   if(!new[]{"valid","duplicate","wrong-amount","wrong-signature","wrong-order"}.Contains(x.Scenario))return Results.BadRequest();
+   if(x.Scenario=="duplicate"&&o.PaymentReference=="")return Results.Conflict();
+   return ProcessWebhook(d,DemoPayments.Simulate(o,x.Scenario,d.DemoSecret));
+  });
  });
  Room? Authenticate(MasterData d,HttpContext c){
   var room=c.Request.Headers["X-Room"].ToString();var key=c.Request.Headers["X-Device-Key"].ToString();return d.Rooms.Find(r=>r.Id==room&&Rules.Same(r.Key,key));
@@ -80,15 +90,18 @@ if(!clientMode){
   var r=Authenticate(d,c);if(r==null)return Denied();if(!Guid.TryParse(x.Id,out _))return Results.BadRequest();
   var existing=d.Orders.Find(o=>o.Id==x.Id);if(existing!=null)return existing.Room==r.Id?Results.Ok(existing):Denied();
   if(r.Theme.Version!=x.Version)return Results.Conflict(new{error="Config changed; retry after sync"});
+  foreach(var old in d.Orders.Where(o=>o.Room==r.Id))Rules.Expire(old);
   if(d.Orders.Any(o=>o.Room==r.Id&&(o.State=="Pending"||o.State=="Authorized")))return Results.Conflict(new{error="Room has active order"});
-  var o=new Order{Id=x.Id,Room=r.Id,Price=r.Theme.Price,Version=r.Theme.Version,Snapshot=r.Theme,State=r.Theme.Price==0?"Authorized":"Pending"};d.Orders.Add(o);return Results.Ok(o);
+  var pack=Rules.Packages(r.Theme).FirstOrDefault(p=>p.Id==x.PackageId);if(pack==null)return Results.BadRequest();
+  var o=new Order{Id=x.Id,Room=r.Id,PackageId=pack.Id,LinkId=Guid.NewGuid().ToString("N"),Price=pack.Price,Version=r.Theme.Version,Snapshot=r.Theme with{Price=pack.Price,Shots=pack.Shots},State=pack.Price==0?"Authorized":"Pending"};d.Orders.Add(o);return Results.Ok(o);
  }));
- app.MapGet("/api/device/orders/{id}",(string id,HttpContext c)=>store.Read<IResult>(d=>{var r=Authenticate(d,c);if(r==null)return Denied();var o=d.Orders.Find(o=>o.Id==id&&o.Room==r.Id);return o==null?Results.NotFound():Results.Ok(o);}));
+ app.MapGet("/api/device/orders/{id}",(string id,HttpContext c)=>store.Write<IResult>(d=>{var r=Authenticate(d,c);if(r==null)return Denied();var o=d.Orders.Find(o=>o.Id==id&&o.Room==r.Id);if(o==null)return Results.NotFound();Rules.Expire(o);return Results.Ok(o);}));
  app.MapPost("/api/device/orders/{id}/{action}",(string id,string action,HttpContext c)=>store.Write<IResult>(d=>{
   var r=Authenticate(d,c);if(r==null)return Denied();var o=d.Orders.Find(o=>o.Id==id&&o.Room==r.Id);if(o==null)return Results.NotFound();
+  Rules.Expire(o);
   if(action=="complete"&&o.State=="Authorized")o.State="Completed";
   else if(action=="cancel"&&o.State=="Pending")o.State="Cancelled";
-  else if(!(action=="complete"&&o.State=="Completed"||action=="cancel"&&o.State=="Cancelled"))return Results.Conflict();
+  else if(!(action=="complete"&&o.State=="Completed"||action=="cancel"&&(o.State=="Cancelled"||o.State=="Expired")))return Results.Conflict();
   return Results.Ok(o);
  }));
 }else{
@@ -100,7 +113,22 @@ if(!clientMode){
   try{using var res=await http.SendAsync(req);if(!res.IsSuccessStatusCode)return default;return await res.Content.ReadFromJsonAsync<T>();}catch{return default;}
  }
  app.MapGet("/",()=>Results.Redirect("/guest.html"));
- app.MapGet("/api/client/state",()=>store.Read(d=>new{paired=d.Key!="",d.Room,online,d.Theme,d.Active,d.Stage}));
+ app.MapGet("/api/client/state",()=>store.Read(d=>new{paired=d.Key!="",d.Room,online,d.Theme,d.Active,d.Stage,d.Captured,d.Error,packages=Rules.Packages(d.Theme),sample=File.Exists(Path.Combine(root,"sample.jpg"))}));
+ app.MapGet("/api/client/qr",()=>store.Read<IResult>(d=>d.Active is {State:"Pending"} o?Results.File(DemoPayments.Qr(o),"image/png"):Results.NotFound()));
+ app.MapGet("/api/client/photo/{name}",(string name)=>store.Read<IResult>(d=>{
+  if(d.Active==null||!System.Text.RegularExpressions.Regex.IsMatch(name,"^(photo-[1-4]|print)\\.jpg$"))return Results.NotFound();
+  var file=Path.Combine(DemoCamera.Folder(root,d.Active.Id),name);return File.Exists(file)?Results.File(file,"image/jpeg"):Results.NotFound();
+ }));
+ app.MapPost("/api/client/sample",async(HttpContext c)=>{
+  await gate.WaitAsync();try{
+   if(store.Read(d=>d.Active!=null))return Results.Conflict();
+   using var ms=new MemoryStream();await c.Request.Body.CopyToAsync(ms);
+   try{DemoCamera.SetSample(root,ms.ToArray());return Results.Ok();}catch{return Results.BadRequest(new{error="Invalid JPG/PNG or dimensions"});}
+  }finally{gate.Release();}
+ });
+ app.MapPost("/api/client/sample/reset",async()=>{
+  await gate.WaitAsync();try{if(store.Read(d=>d.Active!=null))return Results.Conflict();File.Delete(Path.Combine(root,"sample.jpg"));return Results.Ok();}finally{gate.Release();}
+ });
  app.MapPost("/api/client/pair",async(PairRequest x)=>{
   // Pairing requires a device secret shown only in local Master Admin.
   if(!Uri.TryCreate(x.Master,UriKind.Absolute,out var uri)||uri.Scheme!="http"||uri.UserInfo!=""||uri.AbsolutePath!="/"||uri.Query!=""||uri.Fragment!=""||x.Room!="01"&&x.Room!="02"||x.Key.Length!=64)return Results.BadRequest();
@@ -113,12 +141,16 @@ if(!clientMode){
    store.Write(d=>{d.Master=candidate.Master;d.Room=x.Room;d.Key=x.Key;d.Theme=theme;return true;});online=true;return Results.Ok();
   }finally{gate.Release();}
  });
- app.MapPost("/api/client/start",async()=>{
+ app.MapPost("/api/client/start",async(StartRequest x)=>{
   await gate.WaitAsync();try{
    var d=store.Read(d=>d);if(d.Key=="")return Results.Conflict();
-   if(d.Active==null){d=store.Write(s=>{s.Active=new Order{Id=Guid.NewGuid().ToString(),Room=s.Room,Price=s.Theme.Price,Version=s.Theme.Version,Snapshot=s.Theme,State="Creating"};s.Stage="Waiting";return s;});}
+   if(d.Active==null){
+    if(!online)return Results.StatusCode(503);
+    var pack=Rules.Packages(d.Theme).FirstOrDefault(p=>p.Id==x.PackageId);if(pack==null)return Results.BadRequest();
+    d=store.Write(s=>{s.Active=new Order{Id=Guid.NewGuid().ToString(),Room=s.Room,PackageId=pack.Id,Price=pack.Price,Version=s.Theme.Version,Snapshot=s.Theme with{Price=pack.Price,Shots=pack.Shots},State="Creating"};s.Stage="Waiting";s.Captured=0;s.Error="";return s;});
+   }
    if(d.Active!.State=="Creating"){
-    var o=await Remote<Order>(d,"orders",HttpMethod.Post,new OrderRequest(d.Active.Id,d.Active.Version));if(o==null)return Results.StatusCode(503);
+    var o=await Remote<Order>(d,"orders",HttpMethod.Post,new OrderRequest(d.Active.Id,d.Active.Version,d.Active.PackageId));if(o==null)return Results.StatusCode(503);
     store.Write(s=>{s.Active=o;return true;});
    }
    return Results.Ok();
@@ -127,22 +159,44 @@ if(!clientMode){
  app.MapPost("/api/client/capture",async()=>{
   await gate.WaitAsync();try{return store.Write<IResult>(d=>{
    if(d.Active?.State!="Authorized"||d.Stage!="Waiting")return Results.Conflict();
-   d.Stage="Capturing";return Results.Ok();});}finally{gate.Release();}
+   d.Stage="Capturing";d.Captured=0;d.Error="";d.NextCapture=DateTimeOffset.UtcNow.AddSeconds(d.Active.Snapshot.Seconds);return Results.Ok();});}finally{gate.Release();}
  });
  app.MapPost("/api/client/finish",async()=>{
   await gate.WaitAsync();try{
-   var d=store.Read(d=>d);if(d.Active==null||d.Stage!="Capturing"&&d.Stage!="Finishing")return Results.Conflict();
+   var d=store.Read(d=>d);if(d.Active==null||d.Stage!="Review"&&d.Stage!="Finishing")return Results.Conflict();
    store.Write(s=>{s.Stage="Finishing";return true;});var o=await Remote<Order>(d,"orders/"+d.Active.Id+"/complete",HttpMethod.Post);
    if(o?.State!="Completed")return Results.StatusCode(503);
-   store.Write(s=>{s.Active=null;s.Stage="Idle";return true;});return Results.Ok();
+   store.Write(s=>{s.Active=null;s.Stage="Idle";s.Captured=0;s.Error="";return true;});return Results.Ok();
   }finally{gate.Release();}
  });
  app.MapPost("/api/client/cancel",async()=>{
   await gate.WaitAsync();try{
-   var d=store.Read(d=>d);if(d.Active==null||d.Active.State!="Pending")return Results.Conflict();
-   var o=await Remote<Order>(d,"orders/"+d.Active.Id+"/cancel",HttpMethod.Post);if(o?.State!="Cancelled")return Results.Conflict();
+   var d=store.Read(d=>d);if(d.Active==null||d.Active.State!="Pending"&&d.Active.State!="Expired"&&d.Active.State!="Cancelled")return Results.Conflict();
+   var o=await Remote<Order>(d,"orders/"+d.Active.Id+"/cancel",HttpMethod.Post);if(o?.State!="Cancelled"&&o?.State!="Expired")return Results.Conflict();
    store.Write(s=>{s.Active=null;s.Stage="Idle";return true;});return Results.Ok();
   }finally{gate.Release();}
+ });
+ app.MapPost("/api/client/retry-capture",async()=>{
+  await gate.WaitAsync();try{return store.Write<IResult>(d=>{if(d.Stage!="CaptureError"||d.Active?.State!="Authorized")return Results.Conflict();d.Stage="Capturing";d.Error="";d.NextCapture=DateTimeOffset.UtcNow.AddSeconds(d.Active.Snapshot.Seconds);return Results.Ok();});}finally{gate.Release();}
+ });
+ _=Task.Run(async()=>{
+  while(!app.Lifetime.ApplicationStopping.IsCancellationRequested){
+   await gate.WaitAsync();try{
+    var d=store.Read(d=>d);
+    if(d.Active is {} o&&d.Stage=="Capturing"&&DateTimeOffset.UtcNow>=d.NextCapture){
+     try{
+      var folder=DemoCamera.Folder(root,o.Id);
+      if(d.Captured<o.Snapshot.Shots){
+       var next=d.Captured+1;var path=Path.Combine(folder,$"photo-{next}.jpg");
+       if(!File.Exists(path))DemoCamera.Frame(root,folder,next);
+       store.Write(x=>{x.Captured=next;x.NextCapture=DateTimeOffset.UtcNow.AddSeconds(o.Snapshot.Seconds);return true;});
+      }
+      if(store.Read(x=>x.Captured)==o.Snapshot.Shots){DemoCamera.Compose(folder,o.Snapshot.Shots);store.Write(x=>{x.Stage="Review";return true;});}
+     }catch(Exception ex){store.Write(x=>{x.Stage="CaptureError";x.Error=ex.Message;return true;});}
+    }
+   }catch(Exception ex){Console.Error.WriteLine(ex.Message);}finally{gate.Release();}
+   await Task.Delay(200);
+  }
  });
  _=Task.Run(async()=>{
   while(!app.Lifetime.ApplicationStopping.IsCancellationRequested){
@@ -151,6 +205,7 @@ if(!clientMode){
      var theme=await Remote<GuestTheme>(d,"heartbeat",HttpMethod.Post,new Heartbeat(d.Stage,d.Theme.Version));online=theme!=null;
      if(theme!=null&&d.Stage=="Idle"&&theme.Version!=d.Theme.Version)store.Write(s=>{s.Theme=theme;return true;});
      if(d.Active is {} active&&active.State=="Pending"){var o=await Remote<Order>(d,"orders/"+active.Id,HttpMethod.Get);if(o!=null)store.Write(s=>{s.Active=o;return true;});}
+     if(d.Active is {} final&&d.Stage=="Finishing"){var o=await Remote<Order>(d,"orders/"+final.Id+"/complete",HttpMethod.Post);if(o?.State=="Completed")store.Write(s=>{s.Active=null;s.Stage="Idle";s.Captured=0;s.Error="";return true;});}
     }
    }catch(Exception e){Console.Error.WriteLine(e.Message);}finally{gate.Release();}
    await Task.Delay(2000);

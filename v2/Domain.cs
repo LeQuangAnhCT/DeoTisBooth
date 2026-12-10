@@ -5,7 +5,11 @@ public record GuestTheme(string Title="Make a memory.",string Background="#FFFFF
 public record PublishRequest(string Target,string Title,string Background,string Image,int Seconds,int Shots,int Price);
 public record PairRequest(string Master,string Room,string Key);
 public record Heartbeat(string State,int AppliedVersion);
-public record OrderRequest(string Id,int Version);
+public record OrderRequest(string Id,int Version,string PackageId="basic");
+public record StartRequest(string PackageId="basic");
+public record DemoPaymentRequest(string Scenario="valid");
+public record DemoWebhook(string OrderId,string LinkId,string Reference,int Amount,string Status,string Signature);
+public record Package(string Id,string Name,int Shots,int Price);
 public record LoginRequest(string Password);
 public sealed class Room {
  public string Id {get;set;}="";
@@ -22,6 +26,10 @@ public sealed class Order {
  public int Version {get;set;}
  public GuestTheme Snapshot {get;set;}=new();
  public string State {get;set;}="Pending";
+ public string PackageId {get;set;}="basic";
+ public string LinkId {get;set;}="";
+ public DateTimeOffset Expires {get;set;}=DateTimeOffset.UtcNow.AddMinutes(5);
+ public string PaymentReference {get;set;}="";
  public DateTimeOffset Created {get;set;}=DateTimeOffset.UtcNow;
 }
 public sealed class MasterData {
@@ -29,6 +37,8 @@ public sealed class MasterData {
  public string Hash {get;set;}="";
  public List<Room> Rooms {get;set;}=[new(){Id="01"},new(){Id="02"}];
  public List<Order> Orders {get;set;}=[];
+ public string DemoSecret {get;set;}=Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+ public List<PaymentEvent> PaymentEvents {get;set;}=[];
 }
 public sealed class ClientData {
  public string Master {get;set;}="";
@@ -37,8 +47,15 @@ public sealed class ClientData {
  public GuestTheme Theme {get;set;}=new();
  public Order? Active {get;set;}
  public string Stage {get;set;}="Idle";
+ public int Captured {get;set;}
+ public DateTimeOffset NextCapture {get;set;}
+ public string Error {get;set;}="";
 }
+public sealed record PaymentEvent(string Reference,string OrderId,int Amount,string Outcome,string Fingerprint,DateTimeOffset At);
 public static class Rules {
+ public static Package[] Packages(GuestTheme t)=>[new("basic","Classic",t.Shots,t.Price),new("plus","Premium",4,Math.Min(10000000,t.Price+20000))];
+ public static void Expire(Order o){if(o.State=="Pending"&&DateTimeOffset.UtcNow>=o.Expires)o.State="Expired";}
+
  public static bool Same(string a,string b)=>CryptographicOperations.FixedTimeEquals(System.Text.Encoding.UTF8.GetBytes(a),System.Text.Encoding.UTF8.GetBytes(b));
  public static string PasswordHash(string password,string salt)=>Convert.ToHexString(Rfc2898DeriveBytes.Pbkdf2(password,Convert.FromHexString(salt),600000,HashAlgorithmName.SHA256,32));
  public static bool ValidTheme(PublishRequest x)=>x.Title.Length is >0 and <=100 && System.Text.RegularExpressions.Regex.IsMatch(x.Background,"^#[0-9a-fA-F]{6}$") && x.Seconds is >=1 and <=15 && x.Shots is >=1 and <=4 && x.Price is >=0 and <=10000000 && (x.Image=="" || ValidImage(x.Image));
