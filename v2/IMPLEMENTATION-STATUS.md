@@ -67,3 +67,6 @@ Preview 17 follow-up: Master Gallery now receives actual JPEG files, not only me
 
 ## Preview 18 — optional Telegram integration and release discovery
 Adds authenticated status/settings/test endpoints, outbound alert worker (disabled by default), and manual live GitHub release discovery. Existing SSE carries status. No credentials shipped, no live Telegram test; no automatic executable download or install. Remaining frame editor/LUT/voice/audio asset editor, full remote control, media backup, signed update orchestration and real payment/hardware adapters not complete. CI pending.
+
+## Preview 19 — capture presentation
+Removed QR overlay during captured-photo review, preserved Studio/delivery QR and gallery entitlement. Both default packages follow configured shot count (default 3); new package editor defaults to 3; saved custom catalog and authorized snapshots retained. Numbered stable thumbnail slots, no double countdown over review, actual saved JPEG animates to corresponding thumbnail in final ~720ms of review, reduced-motion fallback, no capture API triggered by animation. Chromium exercises three-shot count, first/final flight, no capture QR, phone gallery and final QR. CI pending.

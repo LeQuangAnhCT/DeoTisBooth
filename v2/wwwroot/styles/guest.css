@@ -34,13 +34,19 @@
 .guest #orderId { font-size: var(--text-xs); overflow-wrap: anywhere; }
 .guest #payment small { color: var(--danger); font-weight: 600; }
 .guest #frameCards { grid-template-columns: repeat(3,minmax(0,1fr)); }
-.guest .cameraStage { height: clamp(180px,46vh,380px); background: linear-gradient(135deg,#e8e3d9,#b8c6bc); position: relative; display: grid; place-items: center; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); }
+.guest .cameraStage { width: min(100%,600px,69vh); aspect-ratio: 3/2; height: auto; margin-inline: auto; background: linear-gradient(135deg,#e8e3d9,#b8c6bc); position: relative; display: grid; place-items: center; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); }
 .guest .cameraGuide { position: absolute; width: 72%; height: 78%; border: 1px dashed var(--white); border-radius: 46%; opacity: .9; }
 .guest .cameraStage > span { position: absolute; bottom: 12px; z-index: 1; max-width: calc(100% - 16px); font-size: 11px; color: var(--ink); background: rgb(255 255 255 / 85%); padding: 6px 8px; border-radius: 5px; }
 .guest .count { position: relative; font-size: clamp(64px,15vw,130px); color: var(--gold-ink); font-weight: 700; font-variant-numeric: tabular-nums; text-shadow: 0 1px 8px var(--white); line-height: 1; }
 .guest progress { width: 100%; accent-color: var(--accent); margin: var(--space-3) 0; }
 .guest .photoGrid { display: flex; justify-content: center; gap: var(--space-2); flex-wrap: wrap; }
-.guest .photoGrid img { width: 135px; max-width: calc(25% - 8px); aspect-ratio: 3/2; object-fit: cover; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.guest .captureThumb { width: min(125px,calc(25% - 8px)); min-width: 64px; aspect-ratio: 3/2; position: relative; display: grid; place-items: center; overflow: hidden; background: var(--canvas); border: 1px dashed var(--line-strong); border-radius: var(--radius-sm); color: var(--muted); font-size: var(--text-xs); }
+.guest .captureThumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.guest .captureThumb[data-state=ready] { border-style: solid; }
+.guest .captureThumb[data-state=pending] img { opacity: 0; }
+.guest .captureThumb[data-state=ready] span { position: absolute; bottom: 2px; left: 4px; color: var(--white); text-shadow: 0 1px 3px var(--ink); }
+.captureFlight { position: fixed; z-index: 20; pointer-events: none; object-fit: contain; border-radius: var(--radius-sm); box-shadow: var(--shadow-md); }
+.lastShot.shotLanded { opacity: 0; }
 .guest .guestActions { justify-content: center; margin: var(--space-5) 0; }
 .guest .guestActions .primary { min-height: 54px; min-width: min(180px,100%); }
 .guest .demoNotice { font-size: 11px; color: var(--muted); letter-spacing: .2px; margin: var(--space-5) 0 var(--space-3); }
@@ -62,9 +68,8 @@
 .phaseTitle { color: var(--gold-ink); font-size: clamp(20px,3vw,30px); font-weight: 600; margin: var(--space-3) 0; }
 .photoStage,.designPaper { position: relative; }
 .lastShot { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: var(--ink); }
-#captureArea[data-phase=after] .cameraStage { width: min(100%,600px,69vh); aspect-ratio: 3/2; height: auto; margin-inline: auto; }
 #captureArea[data-phase=after] .cameraGuide,#captureArea[data-phase=after] #cameraDemoLabel { display: none; }
-#captureArea[data-phase=after] .count { position: absolute; left: 12px; bottom: 12px; font-size: 34px; color: var(--white); text-shadow: 0 2px 8px #000; }
+#captureArea[data-phase=after] .count { display: none; }
 .shareBadge { position: absolute; right: 8px; bottom: 8px; z-index: 2; width: clamp(84px,14vw,138px); padding: 4px; border-radius: var(--radius-sm); background: var(--white); box-shadow: var(--shadow-sm); text-align: center; }
 .shareBadge a { display: grid; gap: 2px; color: var(--ink); text-decoration: none; }
 .shareBadge a img { width: 100%; height: auto; max-height: none; aspect-ratio: 1; object-fit: contain; flex: none; border-radius: 0; background: var(--white); }

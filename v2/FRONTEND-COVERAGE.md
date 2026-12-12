@@ -35,3 +35,5 @@ Preview 17 follow-up: completed-session JPEG sync (originals and saved designs, 
 
 ## Preview 18 — outbound alerts and release discovery
 Optional Telegram sendMessage worker with event-driven wakeup, persisted sent IDs, retry and admin settings for support, capture error, offline room and payment mismatch. Environment credentials required; not configured/tested against live Telegram. No chat content/photos/revenue digest sent. Delivery is at-least-once; uncertain remote response can duplicate a message. Update Manager queries actual public GitHub Releases on operator request and stores result; no download/install/approval/rollback until signed installer infrastructure exists. CI pending.
+
+Preview 19: clean capture review without QR, exact configured count, stable numbered thumbnails and measured photo-flight animation; Studio/delivery QR remain. Custom catalog shot count is authoritative, no retroactive changes to paid orders. CI pending.

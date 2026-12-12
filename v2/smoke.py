@@ -187,7 +187,7 @@ with tempfile.TemporaryDirectory() as tmp:
         request(5082,'/api/client/finish',{})
         request(5082,'/api/client/start',{'packageId':'plus'})
         order=request(5082,'/api/client/state')['active']
-        assert order['price']==20000 and order['snapshot']['shots']==4
+        assert order['price']==20000 and order['snapshot']['shots']==1
         request(5080,'/api/admin/demo-payment/'+order['id'],{'scenario':'expire'},admin)
         wait(lambda:request(5082,'/api/client/state')['active']['state']=='Expired')
         request(5080,'/api/admin/demo-payment/'+order['id'],{'scenario':'valid'},admin,expected=409)

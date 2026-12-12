@@ -137,7 +137,7 @@ public sealed record PaymentEvent(string Reference,string OrderId,int Amount,str
 public static class Rules {
  public static bool ValidRoomId(string? id)=>id!=null&&System.Text.RegularExpressions.Regex.IsMatch(id,@"\A[0-9]{2,12}\z");
  public static bool ValidRoomName(string? name)=>name!=null&&name.Trim().Length is >0 and <=80&&!name.Any(char.IsControl);
- public static Package[] Packages(GuestTheme t)=>t.Catalog??[new("basic","Classic",t.Shots,t.Price),new("plus","Premium",4,Math.Min(10000000,t.Price+20000))];
+ public static Package[] Packages(GuestTheme t)=>t.Catalog??[new("basic","Classic",t.Shots,t.Price),new("plus","Premium",t.Shots,Math.Min(10000000,t.Price+20000))];
  public static bool ValidCatalog(Package[]? p)=>p!=null&&p.Length is >0 and <=100&&p.All(x=>x!=null&&x.Id!=null&&System.Text.RegularExpressions.Regex.IsMatch(x.Id,@"\A[a-z0-9_-]{1,40}\z")&&ValidRoomName(x.Name)&&x.Shots is >=1 and <=8&&x.Price is >=0 and <=10000000&&x.Slots>=0&&x.Slots<=Math.Min(4,x.Shots)&&x.IncludedPrints is >=1 and <=10&&x.MaxDesigns is >=1 and <=10)&&p.Select(x=>x.Id).Distinct(StringComparer.Ordinal).Count()==p.Length;
  public static ThemeOverride Diff(GuestTheme room,GuestTheme global)=>new(
   room.Title==global.Title?null:room.Title,room.Background==global.Background?null:room.Background,

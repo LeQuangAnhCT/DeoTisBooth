@@ -84,7 +84,7 @@ with tempfile.TemporaryDirectory() as root:
             admin.locator("#prepareSeconds").fill("2")
             admin.locator("#seconds").fill("3")
             admin.locator("#afterSeconds").fill("4")
-            admin.locator("#shots").fill("2")
+            admin.locator("#shots").fill("3")
             admin.locator("#price").fill("10000")
             admin.locator("#publish button.primary").click()
             expect(admin.locator("#msg")).to_contain_text("Đã xuất bản")
@@ -178,9 +178,12 @@ with tempfile.TemporaryDirectory() as root:
             expect(guest.locator("#captureArea")).to_be_visible()
             layout(guest,"guest-capture",[(1024,768)])
             expect(guest.locator("#lastShot")).to_be_visible(timeout=20000)
-            expect(guest.locator("#captureShare a img")).to_be_visible()
-            assert guest.locator("#captureShare").evaluate("(el)=>{const a=el.getBoundingClientRect(),b=el.parentElement.getBoundingClientRect();return a.right<=b.right&&a.bottom<=b.bottom&&b.right-a.right<20&&b.bottom-a.bottom<20}")
-            share_url=guest.locator("#captureShare a").get_attribute("href")
+            assert guest.locator("#captureArea .shareBadge").count()==0
+            expect(guest.locator("#count")).to_be_hidden()
+            expect(guest.locator("#photos .captureThumb")).to_have_count(3)
+            expect(guest.locator("#photos [data-state=pending]")).to_have_count(1)
+            share_url=guest.request.get("http://127.0.0.1:5181/api/client/state").json()["shareUrl"]
+            assert share_url
             layout(guest,"guest-photo-review",[(1024,768)])
             # A phone is a separate browser context, without kiosk cookies.
             # browser.new_page() creates a single-page owned context, which
@@ -197,12 +200,20 @@ with tempfile.TemporaryDirectory() as root:
                 expect(photo).to_have_js_property("complete",True)
                 assert photo.evaluate("(el)=>el.naturalWidth>0"), "Gallery image failed to load"
                 layout(gallery,"guest-phone-gallery",[(390,844)])
-                expect(gallery.locator("article img")).to_have_count(2,timeout=20000)
-                print("PASS realtime: phone gallery received second image without reload")
+                expect(guest.locator("#captureArea")).to_have_attribute("data-last-flight","1",timeout=6000)
+                expect(guest.locator("#photos [data-state=ready]")).to_have_count(1,timeout=6000)
+                expect(gallery.locator("article img")).to_have_count(3,timeout=25000)
+                expect(guest.locator("#captureArea")).to_have_attribute("data-last-flight","3",timeout=7000)
+                expect(guest.locator("#photos [data-state=ready]")).to_have_count(3,timeout=7000)
+                print("PASS realtime: exactly three photos, flight to thumbnail and phone gallery updates")
             finally:
                 phone_context.close()
             expect(guest.locator("#studio")).to_be_visible(timeout=45000)
             expect(guest.locator("#studioTabs")).to_be_visible()
+            final_capture=guest.request.get("http://127.0.0.1:5181/api/client/state").json()
+            assert final_capture["captured"]==final_capture["active"]["snapshot"]["shots"]==3
+            assert guest.locator(".captureFlight").count()==0
+            expect(guest.locator("#photos")).to_be_hidden()
             admin.locator("aside [data-tab=notifications]").click()
             expect(admin.locator("#noticeList")).to_contain_text("Chụp xong",timeout=15000)
             assert admin.locator("#noticeList .opsItem").filter(has_text="Chụp xong").count()==1
