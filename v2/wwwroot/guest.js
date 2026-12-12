@@ -86,15 +86,16 @@ function maybeFlyShot(s){
  const remaining=Date.parse(s.nextCapture)-Date.now();
  const source=$('lastShot'),im=target.querySelector('img'),area=$('captureArea');
  if(!source.complete||!source.naturalWidth){if(remaining<120)target.dataset.state='ready';return}
- if(matchMedia('(prefers-reduced-motion: reduce)').matches||remaining<120){target.dataset.state='ready';source.classList.add('shotLanded');return}
+ if(matchMedia('(prefers-reduced-motion: reduce)').matches){target.dataset.state='ready';return}
+ if(remaining<120){target.dataset.state='ready';source.classList.add('shotLanded');return}
  if(!flightDue){
   // One flash per saved JPEG. A short review or late reconnect skips the
   // extended presentation rather than extending the server's capture deadline.
-  if(remaining>=1350){
+  if(remaining>=1650){
    flashAnimation=$('shutterFlash').animate([{opacity:0},{opacity:.86,offset:.16},{opacity:0}],{duration:150,easing:'ease-out'});
-   shotPop=source.animate([{transform:'scale(.90)',opacity:.7},{transform:'scale(1)',opacity:1}],{duration:200,easing:'cubic-bezier(.22,.8,.25,1)',fill:'both'});
+   shotPop=source.animate([{transform:'scale(.90)',opacity:.7},{transform:'scale(1)',opacity:1}],{delay:150,duration:200,easing:'cubic-bezier(.22,.8,.25,1)',fill:'both'});
    area.dataset.lastFlash=String(s.captured);
-   flightDue=performance.now()+700; // 200ms pop + 500ms hold
+   flightDue=performance.now()+850; // 150ms flash + 200ms pop + 500ms hold
    return;
   }
   flightDue=performance.now();

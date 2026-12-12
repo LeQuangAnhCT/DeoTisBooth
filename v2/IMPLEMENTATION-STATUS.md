@@ -73,3 +73,5 @@ Removed QR overlay during captured-photo review, preserved Studio/delivery QR an
 
 ## Preview 20 — Larger capture, voucher quote and shutter motion
 Larger responsive capture viewport, wider package cards, centered voucher/price summary and quote feedback as code or package changes. Master revalidates price at order creation. Server distinguishes invalid, disabled, early, expired, wrong-scope and exhausted vouchers. Stale responses ignored. Capture effect uses one 150ms flash, 200ms pop, 500ms hold and ~650ms thumbnail flight after saved JPEG is loaded; server timing unchanged. Reduced-motion and short-phase fallback, no capture calls or QR overlay from animation. Browser and API regression additions; CI pending.
+
+Preview 20 follow-up: shutter flash leads the photo pop by 150ms, then holds for 500ms; reduced-motion users see the static photo without a flash. Corrected Premium quote fixture to 30,000 VND and its 25% discount to 22,500 VND. CI pending.
