@@ -19,7 +19,7 @@ screenshots=Path("out/ui-screenshots")
 screenshots.mkdir(parents=True,exist_ok=True)
 coverage=set()
 layout_count=0
-ADMIN_TABS=["overview","rooms","designer","packages","payments","support","backup","devices","system"]
+ADMIN_TABS=["overview","rooms","designer","packages","payments","support","backup","devices","system","notifications"]
 SIZES=[(1280,800),(800,600),(390,844)]
 GUEST_SIZES=[(1024,768),(800,600),(390,844)]
 
@@ -203,6 +203,15 @@ with tempfile.TemporaryDirectory() as root:
                 phone_context.close()
             expect(guest.locator("#studio")).to_be_visible(timeout=45000)
             expect(guest.locator("#studioTabs")).to_be_visible()
+            admin.locator("aside [data-tab=notifications]").click()
+            expect(admin.locator("#noticeList")).to_contain_text("Chụp xong",timeout=15000)
+            expect(admin.locator("#noticeList")).to_contain_text("Đã xác nhận")
+            layout(admin,"admin-notifications-populated",SIZES)
+            admin.locator("aside [data-tab=overview]").click()
+            expect(admin.locator("#metrics")).to_contain_text("10.000 đ")
+            admin.locator("aside [data-tab=payments]").click()
+            expect(admin.locator("#orders")).to_contain_text("Tạo đơn:")
+            expect(admin.locator("#orders")).to_contain_text("Chụp xong:")
             expect(guest.locator("#liveDesignPreview .shareBadge img")).to_be_visible()
             assert guest.locator("#studio").evaluate("(el)=>getComputedStyle(el).animationName")=="enterView"
             layout(guest,"guest-studio",[(1280,800),(1024,768),(800,600),(390,844)])

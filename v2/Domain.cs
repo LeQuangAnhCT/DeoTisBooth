@@ -12,7 +12,8 @@ public record PairRequest(string Master,string Room,string Key);
 public record PairCodeRequest(string Room,string Code);
 public record SecurePairRequest(string Master,string Room,string Code,string Fingerprint);
 public record SecurePairResult(string Room,string Key,GuestTheme Theme);
-public record Heartbeat(string State,int AppliedVersion);
+public record CaptureNotice(string OrderId,string Kind,int Count,DateTimeOffset At);
+public record Heartbeat(string State,int AppliedVersion,string? OrderId=null,int Captured=0,CaptureNotice[]? Captures=null);
 public record OrderRequest(string Id,int Version,string PackageId="basic");
 public record StartRequest(string PackageId="basic");
 public record DemoPaymentRequest(string Scenario="valid");
@@ -52,6 +53,8 @@ public sealed class Room {
  public ThemeOverride? Overrides {get;set;}
  public DateTimeOffset? Seen {get;set;}
  public string State {get;set;}="Idle";
+ public string? ActiveOrderId {get;set;}
+ public int Captured {get;set;}
  public int AppliedVersion {get;set;}
 }
 public sealed class Order {
@@ -70,6 +73,12 @@ public sealed class Order {
  public string PaymentReference {get;set;}="";
  public string PaymentMethod {get;set;}="";
  public DateTimeOffset Created {get;set;}=DateTimeOffset.UtcNow;
+ public DateTimeOffset? PaidAt {get;set;}
+ public DateTimeOffset? CapturedAt {get;set;}
+ public DateTimeOffset? RetakeAt {get;set;}
+ public int RetakeCount {get;set;}
+ public DateTimeOffset? CompletedAt {get;set;}
+ public DateTimeOffset? CancelledAt {get;set;}
 }
 public sealed class MasterData {
  public string Salt {get;set;}="";
@@ -99,6 +108,7 @@ public sealed class ClientData {
  public bool RetakeUsed {get;set;}
  public List<RetakeMapping> Retakes {get;set;}=[];
  public List<CompletedSession> CompletedSessions {get;set;}=[];
+ public List<CaptureNotice> PendingCaptureNotices {get;set;}=[];
  public string SupportId {get;set;}="";
  public string? SupportOrderId {get;set;}
  public DateTimeOffset? SupportOpened {get;set;}

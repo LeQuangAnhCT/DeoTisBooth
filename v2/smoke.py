@@ -54,6 +54,8 @@ with tempfile.TemporaryDirectory() as tmp:
         for p in [5081,5082]:wait(lambda p=p:request(p,'/api/client/state') is not None)
         request(5080,'/api/admin/state',expected=403)
         request(5080,'/api/admin/events',expected=403)
+        request(5080,'/api/admin/reports',expected=403)
+        request(5080,'/api/admin/notifications',expected=403)
         request(5080,'/api/device/events',expected=403)
         admin=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
         request(5080,'/api/auth/login',{'password':'test-only-passphrase'},admin)
@@ -83,6 +85,9 @@ with tempfile.TemporaryDirectory() as tmp:
             assert qr.read(8)==b'\x89PNG\r\n\x1a\n'
         request(5080,'/api/admin/demo-payment/'+oid,{'scenario':'valid'},admin)
         request(5080,'/api/admin/demo-payment/'+oid,{'scenario':'duplicate'},admin)
+        report=request(5080,'/api/admin/reports',client=admin)
+        assert report['totalRevenue']==50000 and report['todayRevenue']==50000 and report['todayPayments']==1
+        assert sum(n['kind']=='PaymentVerified' and n['orderId']==oid for n in request(5080,'/api/admin/notifications',client=admin))==1
         wait(lambda:request(5081,'/api/client/state')['active']['state']=='Authorized')
         # Simulate hard process exits after authorization and before capture.
         stop(client1)
@@ -124,11 +129,17 @@ with tempfile.TemporaryDirectory() as tmp:
         wait(lambda:request(5082,'/api/client/state')['theme']['version']==3)
         assert request(5081,'/api/client/state')['theme']['version']==2
         wait(lambda:request(5081,'/api/client/state')['stage']=='Review')
+        wait(lambda:any(n['kind']=='CaptureComplete' and n['orderId']==oid for n in request(5080,'/api/admin/notifications',client=admin)))
+        assert sum(n['kind']=='CaptureComplete' and n['orderId']==oid for n in request(5080,'/api/admin/notifications',client=admin))==1
         design=request(5081,'/api/client/state')['designs'][0]
         with urllib.request.urlopen('http://127.0.0.1:5081/api/client/design-photo/'+design['id']+'?order='+oid) as img:
             assert img.read(2)==b'\xff\xd8'
         request(5081,'/api/client/checkout',{'selections':[{'designId':design['id'],'copies':1}]})
         request(5081,'/api/client/finish',{})
+        order=next(o for o in request(5080,'/api/admin/state',client=admin)['orders'] if o['id']==oid)
+        assert all(order[k] for k in ['created','paidAt','capturedAt','completedAt'])
+        assert request(5080,'/api/admin/reports',client=admin)['totalRevenue']==50000
+        print('PASS operations: verified revenue, deduplicated capture notice and order timestamps')
         with urllib.request.urlopen(share+'/photo/1') as r:assert r.read(2)==b'\xff\xd8'
         with urllib.request.urlopen(share+'/design/'+design['id']) as r:assert r.read(2)==b'\xff\xd8'
         try:

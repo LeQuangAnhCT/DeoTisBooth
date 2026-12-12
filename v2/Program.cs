@@ -62,7 +62,7 @@ if(!clientMode){
  var store=new Store<MasterData>(Path.Combine(root,"master.json"));
  var masterEvents=new ChangePulse();store.Changed=masterEvents.Pulse;
  // Upgrade old preview orders without resetting configuration.
- store.Write(d=>{CaptureFlow.Upgrade(d);d.GlobalTheme??=new GuestTheme();foreach(var room in d.Rooms){if(string.IsNullOrWhiteSpace(room.Name))room.Name="Phòng "+room.Id;room.Overrides??=Rules.Diff(room.Theme,d.GlobalTheme);}foreach(var o in d.Orders.Where(o=>o.LinkId=="")){o.LinkId=Guid.NewGuid().ToString("N");if(o.State=="Pending")o.Expires=DateTimeOffset.UtcNow.AddMinutes(5);}return true;});
+ store.Write(d=>{CaptureFlow.Upgrade(d);Operations.Backfill(d);d.GlobalTheme??=new GuestTheme();foreach(var room in d.Rooms){if(string.IsNullOrWhiteSpace(room.Name))room.Name="Phòng "+room.Id;room.Overrides??=Rules.Diff(room.Theme,d.GlobalTheme);}foreach(var o in d.Orders.Where(o=>o.LinkId=="")){o.LinkId=Guid.NewGuid().ToString("N");if(o.State=="Pending")o.Expires=DateTimeOffset.UtcNow.AddMinutes(5);}return true;});
  var attempts=new Queue<DateTimeOffset>();var authLock=new object();var pairing=new PairingCodes();
  app.MapGet("/",()=>Results.Redirect("/admin.html"));
  app.MapGet("/api/auth/status",(HttpContext c)=>new{setup=store.Read(d=>d.Hash==""),authenticated=Admin(c)});
@@ -83,7 +83,9 @@ if(!clientMode){
  });
  app.MapPost("/api/auth/logout",(HttpContext c)=>{if(c.Request.Cookies.TryGetValue("dt_admin",out var token))sessions.TryRemove(token,out _);c.Response.Cookies.Delete("dt_admin");return Results.Ok();});
  app.MapGet("/api/admin/events",(HttpContext c)=>ChangePulse.Stream(c,masterEvents,()=>Admin(c)?store.Read(ChangePulse.AdminKey):null));
- app.MapGet("/api/admin/state",(HttpContext c)=>!Admin(c)?Denied():Results.Ok(store.Read(d=>new{rooms=d.Rooms.Select(r=>new{r.Id,r.Name,r.Enabled,r.SecureOnly,Key=r.SecureOnly?"":r.Key,r.State,online=r.Enabled&&Rules.Online(r),r.AppliedVersion,r.Theme,r.Overrides}),globalTheme=d.GlobalTheme,orders=d.Orders.OrderByDescending(o=>o.Created).Take(100),paymentEvents=d.PaymentEvents.TakeLast(100).Reverse(),tls=new{port=tlsPort,fingerprint,legacyLan},total=d.Orders.Count(o=>o.State=="Completed")})));
+ app.MapGet("/api/admin/state",(HttpContext c)=>!Admin(c)?Denied():Results.Ok(store.Read(d=>new{rooms=d.Rooms.Select(r=>new{r.Id,r.Name,r.Enabled,r.SecureOnly,Key=r.SecureOnly?"":r.Key,r.State,r.ActiveOrderId,r.Captured,online=r.Enabled&&Rules.Online(r),r.AppliedVersion,r.Theme,r.Overrides}),globalTheme=d.GlobalTheme,orders=d.Orders.OrderByDescending(o=>o.Created).Take(100),reports=Operations.Report(d),notifications=Operations.Notices(d),paymentEvents=d.PaymentEvents.TakeLast(100).Reverse(),tls=new{port=tlsPort,fingerprint,legacyLan},total=d.Orders.Count(o=>o.State=="Completed")})));
+ app.MapGet("/api/admin/reports",(HttpContext c)=>!Admin(c)?Denied():Results.Ok(store.Read(Operations.Report)));
+ app.MapGet("/api/admin/notifications",(HttpContext c)=>!Admin(c)?Denied():Results.Ok(store.Read(Operations.Notices)));
  app.MapPost("/api/admin/rooms",(CreateRoomRequest x,HttpContext c)=>{
   if(!Admin(c))return Denied();
   if(!Rules.ValidRoomId(x.Id)||!Rules.ValidRoomName(x.Name))return Results.BadRequest();
@@ -148,7 +150,7 @@ if(!clientMode){
    if(o.Price!=x.Amount)return Results.StatusCode(422);
    if(o.PaymentMethod=="DemoCash"&&(o.State=="Authorized"||o.State=="Completed"))return Results.Ok(new{outcome="Duplicate"});
    if(o.State!="Pending")return Results.Conflict();
-   o.PaymentReference="cash-"+Guid.NewGuid().ToString("N");o.PaymentMethod="DemoCash";o.State="Authorized";
+   o.PaymentReference="cash-"+Guid.NewGuid().ToString("N");o.PaymentMethod="DemoCash";o.State="Authorized";o.PaidAt=DateTimeOffset.UtcNow;
    d.PaymentEvents.Add(new(o.PaymentReference,o.Id,o.Price,"DemoCashVerified","demo-cash",DateTimeOffset.UtcNow));
    return Results.Ok(new{outcome="DemoCashVerified"});
   });
@@ -231,7 +233,9 @@ if(!clientMode){
   var r=Authenticate(d,c);if(r==null)return Denied();var t=d.SupportTickets.Find(t=>t.Id==id&&t.Room==r.Id);if(t==null)return Results.NotFound();if(t.State!="Closed")SupportRules.Close(t);return Results.Ok(t);
  }));
  app.MapPost("/api/device/heartbeat",(Heartbeat x,HttpContext c)=>store.Write<IResult>(d=>{
-  var r=Authenticate(d,c);if(r==null)return Denied();foreach(var order in d.Orders.Where(o=>o.Room==r.Id))Rules.Expire(order);r.Seen=DateTimeOffset.UtcNow;r.State=x.State=="Idle"?"Idle":"Busy";r.AppliedVersion=x.AppliedVersion;return Results.Ok(r.Theme);
+  var r=Authenticate(d,c);if(r==null)return Denied();foreach(var order in d.Orders.Where(o=>o.Room==r.Id))Rules.Expire(order);r.Seen=DateTimeOffset.UtcNow;r.State=Operations.RoomState(x.State);r.AppliedVersion=x.AppliedVersion;
+  var active=d.Orders.Find(o=>o.Id==x.OrderId&&o.Room==r.Id&&(o.State=="Pending"||o.State=="Authorized"));
+  r.ActiveOrderId=active?.Id;r.Captured=active==null?0:Math.Clamp(x.Captured,0,active.Snapshot.Shots+4);Operations.Receive(d,r,x.Captures);return Results.Ok(r.Theme);
  }));
  app.MapPost("/api/device/orders",(OrderRequest x,HttpContext c)=>store.Write<IResult>(d=>{
   var r=Authenticate(d,c);if(r==null)return Denied();if(!Guid.TryParse(x.Id,out _))return Results.BadRequest();
@@ -246,8 +250,8 @@ if(!clientMode){
  app.MapPost("/api/device/orders/{id}/{action}",(string id,string action,HttpContext c)=>store.Write<IResult>(d=>{
   var r=Authenticate(d,c);if(r==null)return Denied();var o=d.Orders.Find(o=>o.Id==id&&o.Room==r.Id);if(o==null)return Results.NotFound();
   Rules.Expire(o);
-  if(action=="complete"&&o.State=="Authorized")o.State="Completed";
-  else if(action=="cancel"&&o.State=="Pending")o.State="Cancelled";
+  if(action=="complete"&&o.State=="Authorized"){o.State="Completed";o.CompletedAt=DateTimeOffset.UtcNow;}
+  else if(action=="cancel"&&o.State=="Pending"){o.State="Cancelled";o.CancelledAt=DateTimeOffset.UtcNow;}
   else if(!(action=="complete"&&o.State=="Completed"||action=="cancel"&&(o.State=="Cancelled"||o.State=="Expired")))return Results.Conflict();
   if(o.State=="Completed"||o.State=="Cancelled"||o.State=="Expired")foreach(var t in d.SupportTickets.Where(t=>t.OrderId==o.Id&&t.State=="Open"))SupportRules.Close(t);
   return Results.Ok(o);
@@ -497,7 +501,7 @@ if(!clientMode){
        }else if(CaptureFlow.More(d)){
         store.Write(x=>{CaptureFlow.Phase(x,"Countdown");return true;});
        }else{
-        store.Write(x=>{Studio.EnsureDefault(x,folder);if(retaking){x.RetakeUsed=true;x.RetakeTargets=[];x.RetakeDone=0;}x.CapturePhase="";x.Stage="Review";return true;});
+        store.Write(x=>{Studio.EnsureDefault(x,folder);Operations.QueueCapture(x,retaking);if(retaking){x.RetakeUsed=true;x.RetakeTargets=[];x.RetakeDone=0;}x.CapturePhase="";x.Stage="Review";return true;});
        }
       }catch(Exception ex){store.Write(x=>{x.Stage="CaptureError";x.Error=ex.Message;return true;});}
      }
@@ -510,7 +514,9 @@ if(!clientMode){
   while(!app.Lifetime.ApplicationStopping.IsCancellationRequested){
    await gate.WaitAsync();try{
     var d=store.Read(d=>d);if(d.Key!=""){
-     var theme=await Remote<GuestTheme>(d,"heartbeat",HttpMethod.Post,new Heartbeat(d.Stage,d.Theme.Version));SetOnline(theme!=null);
+     var batch=d.PendingCaptureNotices.Take(50).ToArray();
+     var theme=await Remote<GuestTheme>(d,"heartbeat",HttpMethod.Post,new Heartbeat(d.Stage,d.Theme.Version,d.Active?.Id,d.Captured,batch));SetOnline(theme!=null);
+     if(theme!=null&&batch.Length>0)store.Write(s=>{s.PendingCaptureNotices.RemoveAll(n=>batch.Contains(n));return true;});
      if(theme!=null&&d.Stage=="Idle"&&theme.Version!=d.Theme.Version)store.Write(s=>{s.Theme=theme;return true;});
      if(theme!=null&&d.Active?.State=="Creating"){await ReconcileCreating(d);d=store.Read(s=>s);}
      if(theme!=null&&d.Active is {} active&&active.State=="Pending"){var o=await Remote<Order>(d,"orders/"+active.Id,HttpMethod.Get);if(o!=null)store.Write(s=>{s.Active=o;return true;});}

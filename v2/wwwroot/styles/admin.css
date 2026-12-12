@@ -96,3 +96,10 @@
   .admin #ticketList { border-right: 0; border-bottom: 1px solid var(--line); padding: 0 0 var(--space-3); }
   .admin .metrics { grid-template-columns: repeat(auto-fit,minmax(min(140px,100%),1fr)); }
 }
+
+.admin #noticeCount:empty { display: none; }
+.admin #opsToast { position: fixed; top: calc(var(--header-height) + 12px); right: 16px; z-index: 9; max-width: min(420px,calc(100% - 32px)); box-shadow: var(--shadow-md); animation: enterView var(--motion-enter) var(--ease); pointer-events: none; }
+.admin .opsItem { --surface-pad: var(--space-3); }
+.admin .opsItem small { display: block; }
+.admin .orderTimes { gap: var(--space-2); margin-bottom: var(--space-3); }
+.admin .metrics strong { overflow-wrap: anywhere; }
