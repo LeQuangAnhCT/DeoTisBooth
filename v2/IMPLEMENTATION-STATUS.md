@@ -57,3 +57,5 @@ Preview 15 follow-up: Admin reloads changed server configuration only when its c
 
 ## Preview 16 — Master operations realtime
 Room stage and progress over existing event-triggered heartbeat; capture/retake completion queued durably on Client and idempotently recorded by Master. Verified receipt totals, per-room daily revenue (Asia/Ho_Chi_Minh), order timestamps and authenticated reports/notifications endpoints. Notification center and separate realtime toast; read marker local to browser; history persisted in order/support data. Older missing capture/completion timestamps remain unknown. No actual money, Telegram or physical printer notification. Existing API response fields retained. Integration/browser test additions; CI pending.
+
+Preview 16 follow-up: capture event is queued immediately after the last photo is saved, before the final review countdown. Added cross-room report rejection and duplicate report tests. Consolidated metrics overflow CSS into its existing selector. CI pending.

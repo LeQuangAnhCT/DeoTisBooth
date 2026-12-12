@@ -89,6 +89,14 @@ with tempfile.TemporaryDirectory() as tmp:
         assert report['totalRevenue']==50000 and report['todayRevenue']==50000 and report['todayPayments']==1
         assert sum(n['kind']=='PaymentVerified' and n['orderId']==oid for n in request(5080,'/api/admin/notifications',client=admin))==1
         wait(lambda:request(5081,'/api/client/state')['active']['state']=='Authorized')
+        # A different room cannot report capture for room 01.
+        def report_capture(room,at):
+            payload={'state':'Capturing','appliedVersion':2,'orderId':oid,'captured':1,'captures':[{'orderId':oid,'kind':'CaptureComplete','count':1,'at':at}]}
+            req=urllib.request.Request('http://127.0.0.1:5080/api/device/heartbeat',data=json.dumps(payload).encode(),headers={'Content-Type':'application/json','X-Room':room['id'],'X-Device-Key':room['key']})
+            with urllib.request.urlopen(req,timeout=10) as r:assert r.status==200
+        from datetime import datetime, timezone
+        report_capture(rooms[1],datetime.now(timezone.utc).isoformat())
+        assert not any(n['kind']=='CaptureComplete' and n['orderId']==oid for n in request(5080,'/api/admin/notifications',client=admin))
         # Simulate hard process exits after authorization and before capture.
         stop(client1)
         stop(master)
@@ -130,6 +138,8 @@ with tempfile.TemporaryDirectory() as tmp:
         assert request(5081,'/api/client/state')['theme']['version']==2
         wait(lambda:request(5081,'/api/client/state')['stage']=='Review')
         wait(lambda:any(n['kind']=='CaptureComplete' and n['orderId']==oid for n in request(5080,'/api/admin/notifications',client=admin)))
+        first_notice=next(n for n in request(5080,'/api/admin/notifications',client=admin) if n['kind']=='CaptureComplete' and n['orderId']==oid)
+        report_capture(rooms[0],first_notice['at'])
         assert sum(n['kind']=='CaptureComplete' and n['orderId']==oid for n in request(5080,'/api/admin/notifications',client=admin))==1
         design=request(5081,'/api/client/state')['designs'][0]
         with urllib.request.urlopen('http://127.0.0.1:5081/api/client/design-photo/'+design['id']+'?order='+oid) as img:

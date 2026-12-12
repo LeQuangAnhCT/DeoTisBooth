@@ -497,11 +497,11 @@ if(!clientMode){
        }else if(d.CapturePhase=="Countdown"&&CaptureFlow.More(d)){
         var next=d.Captured+1;var path=Path.Combine(folder,$"photo-{next}.jpg");
         if(!File.Exists(path))DemoCamera.Frame(root,folder,next);
-        store.Write(x=>{x.Captured=next;if(retaking){x.Retakes.Add(new(x.RetakeTargets[x.RetakeDone],next));x.RetakeDone++;}PhotoShare.EnsureToken(x);CaptureFlow.Phase(x,"After");return true;});
+        store.Write(x=>{x.Captured=next;if(retaking){x.Retakes.Add(new(x.RetakeTargets[x.RetakeDone],next));x.RetakeDone++;}PhotoShare.EnsureToken(x);if(!CaptureFlow.More(x))Operations.QueueCapture(x,retaking);CaptureFlow.Phase(x,"After");return true;});
        }else if(CaptureFlow.More(d)){
         store.Write(x=>{CaptureFlow.Phase(x,"Countdown");return true;});
        }else{
-        store.Write(x=>{Studio.EnsureDefault(x,folder);Operations.QueueCapture(x,retaking);if(retaking){x.RetakeUsed=true;x.RetakeTargets=[];x.RetakeDone=0;}x.CapturePhase="";x.Stage="Review";return true;});
+        store.Write(x=>{Studio.EnsureDefault(x,folder);if(retaking){x.RetakeUsed=true;x.RetakeTargets=[];x.RetakeDone=0;}x.CapturePhase="";x.Stage="Review";return true;});
        }
       }catch(Exception ex){store.Write(x=>{x.Stage="CaptureError";x.Error=ex.Message;return true;});}
      }

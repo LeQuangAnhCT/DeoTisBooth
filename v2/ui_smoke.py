@@ -205,6 +205,7 @@ with tempfile.TemporaryDirectory() as root:
             expect(guest.locator("#studioTabs")).to_be_visible()
             admin.locator("aside [data-tab=notifications]").click()
             expect(admin.locator("#noticeList")).to_contain_text("Chụp xong",timeout=15000)
+            assert admin.locator("#noticeList .opsItem").filter(has_text="Chụp xong").count()==1
             expect(admin.locator("#noticeList")).to_contain_text("Đã xác nhận")
             layout(admin,"admin-notifications-populated",SIZES)
             admin.locator("aside [data-tab=overview]").click()
