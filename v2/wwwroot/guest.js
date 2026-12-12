@@ -44,7 +44,7 @@ function renderCapturePhase(s){
 }
 function tick(){if(!state)return;const o=state.active;if(o?.state==='Pending'){const n=Math.max(0,Math.ceil((Date.parse(o.expires)-Date.now())/1000));$('expiry').textContent=n?'Còn '+Math.floor(n/60)+':'+String(n%60).padStart(2,'0'):'Đang chờ đối soát hết hạn';}if(state.stage!=='Capturing'&&state.stage!=='Retaking'){$('count').textContent='';return}const n=Math.ceil((Date.parse(state.nextCapture)-Date.now())/1000);const text=n>0?String(n):'…';if($('count').textContent!==text){$('count').textContent=text;$('count').classList.remove('enter');void $('count').offsetWidth;$('count').classList.add('enter')}}
 let refreshPending=false;
-async function refresh(force=false){if(loading){refreshPending=refreshPending||force;return}loading=true;try{state=await api('/api/client/state');localFailure=false;render()}catch(e){localFailure=true;if(state)render();message(e.message)}finally{loading=false;if(refreshPending){refreshPending=false;queueMicrotask(()=>refresh(true))}}}
+async function refresh(force=false){if(loading){refreshPending=true;return}loading=true;try{state=await api('/api/client/state');localFailure=false;render()}catch(e){localFailure=true;if(state)render();message(e.message)}finally{loading=false;if(refreshPending){refreshPending=false;queueMicrotask(()=>refresh(true))}}}
 $('begin').onclick=()=>{choosing=true;render()};$('backWelcome').onclick=()=>{choosing=false;render()};
 let previousPairMode='secure';
 function syncPairMode(){
@@ -84,4 +84,4 @@ $('finish').onclick=async()=>{if(state?.stage==='Finishing'||await askDialog('K�
 $('sampleFile').onchange=async()=>{const f=$('sampleFile').files[0];if(!f)return;if(f.size>2000000){message('Ảnh tối đa 2 MB');return}try{const res=await fetch('/api/client/sample',{method:'POST',body:f});if(!res.ok)throw Error('Không đổi được ảnh mẫu');message('Đã chọn ảnh demo');await refresh(true)}catch(e){message(e.message)}};
 $('sampleReset').onclick=()=>run('/api/client/sample/reset');
 if(window.chrome?.webview){show('fullscreen',true);$('fullscreen').onclick=()=>window.chrome.webview.postMessage('fullscreen')}
-refresh();setInterval(refresh,1000);setInterval(tick,200);
+refresh();connectRealtime('/api/client/events',()=>{refresh(true);if(typeof pollGuestSupport==='function')pollGuestSupport()});setInterval(tick,200);

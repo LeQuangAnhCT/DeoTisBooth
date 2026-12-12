@@ -52,9 +52,9 @@ public static class PhotoShare
  {
   if(!Private(c.Connection.RemoteIpAddress)||!IPAddress.TryParse(c.Request.Host.Host,out var host)||!Private(host)||!(HttpMethods.IsGet(c.Request.Method)||HttpMethods.IsHead(c.Request.Method)))return false;
   var path=c.Request.Path.Value??"";
-  if(path is "/theme.css" or "/styles/tokens.css" or "/styles/base.css" or "/styles/admin.css" or "/styles/guest.css" or "/styles/studio.css")return true;
+  if(path is "/theme.css" or "/styles/tokens.css" or "/styles/base.css" or "/styles/admin.css" or "/styles/guest.css" or "/styles/studio.css" or "/share-live.js")return true;
   var parts=path.Split('/',StringSplitOptions.RemoveEmptyEntries);
-  return (parts.Length is 2 or 4)&&parts[0]=="share"&&TokenValid(parts[1]);
+  return (parts.Length is 2 or 4||parts.Length==3&&parts[2]=="events")&&parts[0]=="share"&&TokenValid(parts[1]);
  }
  public static byte[] Qr(string url)
  {
@@ -63,7 +63,7 @@ public static class PhotoShare
  }
  public static string Page(string token,ShareGrant grant)
  {
-  var s=new StringBuilder("<!doctype html><html lang='vi'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><meta name='referrer' content='no-referrer'><title>Ảnh của bạn · DeoTisBooth</title><link rel='stylesheet' href='/theme.css'></head><body class='guestApp sharePage'><main class='surface'><p class='eyebrow'>DEOTISBOOTH / LOCAL GALLERY</p><h1>Ảnh của bạn</h1><p class='muted'>Bản thử nghiệm trong mạng nội bộ. Lưu ảnh về điện thoại. Link chỉ hoạt động khi kết nối được máy phòng chụp.</p>");
+  var s=new StringBuilder("<!doctype html><html lang='vi'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><meta name='referrer' content='no-referrer'><title>Ảnh của bạn · DeoTisBooth</title><link rel='stylesheet' href='/theme.css'><script src='/share-live.js' defer></script></head><body class='guestApp sharePage'><main class='surface'><p class='eyebrow'>DEOTISBOOTH / LOCAL GALLERY</p><h1>Ảnh của bạn</h1><p class='muted' id='galleryStatus'>Bản thử nghiệm trong mạng nội bộ. Lưu ảnh về điện thoại. Link chỉ hoạt động khi kết nối được máy phòng chụp.</p>");
   void Item(string relative,string title){
    var url="/share/"+token+"/"+relative;
    s.Append("<article class='surface stack'><img alt='").Append(WebUtility.HtmlEncode(title)).Append("' src='").Append(url).Append("'><b>").Append(WebUtility.HtmlEncode(title)).Append("</b><a class='downloadLink' download href='").Append(url).Append("'>Lưu ảnh</a></article>");

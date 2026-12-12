@@ -49,3 +49,6 @@ Prepare 5s per batch, countdown 5s per photo, show captured photo and next-shot 
 Reviewed Preview 12 Chromium screenshot contact sheet. Prioritized room status above setup, compacted package grid, added representative Guest Designer preview, better empty states and chat roles, reduced persistent notice clutter. Fixed duplicate `.admin .tab > h1` rule detected by static CI. Actual updated screenshots require review after CI. QR corner and mobile gallery checks added.
 
 Follow-up: fixed Playwright gallery context page creation, added non-loopback-Host route isolation check, stage-specific Guest headings and compact Studio title. CI pending.
+
+## Preview 15 — realtime SSE
+Implemented authenticated post-commit invalidation streams for Admin and device, local Client event stream, room-scoped device projection, event-triggered order/config reconciliation, connection recovery and phone gallery live update. Browser uses shared EventSource with 5s disconnected fallback, no fixed state polling when connected. Device heartbeat remains for liveness, capture timer independent. SQLite skips unchanged state writes. SSE chosen over SignalR for dependency-free offline WebView2. CI pending; actual camera/printer, payOS live, cloud and physical LAN testing still outstanding.

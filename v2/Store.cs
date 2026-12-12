@@ -9,6 +9,7 @@ public sealed class Store<T> where T : class, new()
 {
     private readonly string connectionString;
     private readonly object gate = new();
+    public Action? Changed { get; set; }
     // Hold a process-wide file lease for the lifetime of this server. A second
     // process using the same data directory must fail instead of racing updates.
     private readonly FileStream owner;
@@ -148,14 +149,19 @@ public sealed class Store<T> where T : class, new()
             using var db = Open();
             using var tx = db.BeginTransaction();
             var state = Load(db, tx);
+            var before = JsonSerializer.Serialize(state, Json);
             var result = action(state);
+            var after = JsonSerializer.Serialize(state, Json);
+            if (before == after) { tx.Commit(); return result; }
             using var cmd = db.CreateCommand();
             cmd.Transaction = tx;
             cmd.CommandText = "UPDATE app_state SET payload=$payload WHERE id=1";
-            cmd.Parameters.AddWithValue("$payload", JsonSerializer.Serialize(state, Json));
+            cmd.Parameters.AddWithValue("$payload", after);
             if (cmd.ExecuteNonQuery() != 1)
                 throw new InvalidDataException("Missing application state");
             tx.Commit();
+            // Subscribers receive invalidation only after durable commit.
+            Changed?.Invoke();
             return result;
         }
     }

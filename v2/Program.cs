@@ -60,6 +60,7 @@ bool Admin(HttpContext c)=>c.Request.Cookies.TryGetValue("dt_admin",out var toke
 IResult Denied()=>Results.StatusCode(403);
 if(!clientMode){
  var store=new Store<MasterData>(Path.Combine(root,"master.json"));
+ var masterEvents=new ChangePulse();store.Changed=masterEvents.Pulse;
  // Upgrade old preview orders without resetting configuration.
  store.Write(d=>{CaptureFlow.Upgrade(d);d.GlobalTheme??=new GuestTheme();foreach(var room in d.Rooms){if(string.IsNullOrWhiteSpace(room.Name))room.Name="Phòng "+room.Id;room.Overrides??=Rules.Diff(room.Theme,d.GlobalTheme);}foreach(var o in d.Orders.Where(o=>o.LinkId=="")){o.LinkId=Guid.NewGuid().ToString("N");if(o.State=="Pending")o.Expires=DateTimeOffset.UtcNow.AddMinutes(5);}return true;});
  var attempts=new Queue<DateTimeOffset>();var authLock=new object();var pairing=new PairingCodes();
@@ -81,6 +82,7 @@ if(!clientMode){
   }
  });
  app.MapPost("/api/auth/logout",(HttpContext c)=>{if(c.Request.Cookies.TryGetValue("dt_admin",out var token))sessions.TryRemove(token,out _);c.Response.Cookies.Delete("dt_admin");return Results.Ok();});
+ app.MapGet("/api/admin/events",(HttpContext c)=>ChangePulse.Stream(c,masterEvents,()=>Admin(c)?store.Read(ChangePulse.AdminKey):null));
  app.MapGet("/api/admin/state",(HttpContext c)=>!Admin(c)?Denied():Results.Ok(store.Read(d=>new{rooms=d.Rooms.Select(r=>new{r.Id,r.Name,r.Enabled,r.SecureOnly,Key=r.SecureOnly?"":r.Key,r.State,online=r.Enabled&&Rules.Online(r),r.AppliedVersion,r.Theme,r.Overrides}),globalTheme=d.GlobalTheme,orders=d.Orders.OrderByDescending(o=>o.Created).Take(100),paymentEvents=d.PaymentEvents.TakeLast(100).Reverse(),tls=new{port=tlsPort,fingerprint,legacyLan},total=d.Orders.Count(o=>o.State=="Completed")})));
  app.MapPost("/api/admin/rooms",(CreateRoomRequest x,HttpContext c)=>{
   if(!Admin(c))return Denied();
@@ -183,6 +185,19 @@ if(!clientMode){
  Room? Authenticate(MasterData d,HttpContext c){
   var room=c.Request.Headers["X-Room"].ToString();var key=c.Request.Headers["X-Device-Key"].ToString();return d.Rooms.Find(r=>r.Enabled&&(!r.SecureOnly||c.Request.IsHttps)&&r.Id==room&&Rules.Same(r.Key,key));
  }
+ app.MapGet("/api/device/events",(HttpContext c)=>ChangePulse.Stream(c,masterEvents,()=>store.Read(d=>Authenticate(d,c) is {} r?ChangePulse.DeviceKey(d,r):null)));
+ // Expire orders/support even when nobody has a dashboard open.
+ _=Task.Run(async()=>{
+  var ct=app.Lifetime.ApplicationStopping;
+  while(!ct.IsCancellationRequested){
+   try{
+    var now=DateTimeOffset.UtcNow;
+    if(store.Read(d=>d.Orders.Any(o=>o.State=="Pending"&&o.Expires<=now)||d.SupportTickets.Any(t=>t.State=="Open"&&t.Updated<now.AddMinutes(t.OrderId==null?-10:-120))))
+     store.Write(d=>{foreach(var o in d.Orders)Rules.Expire(o);foreach(var t in d.SupportTickets)SupportRules.Expire(t);return true;});
+    await Task.Delay(1000,ct);
+   }catch(OperationCanceledException)when(ct.IsCancellationRequested){break;}catch(Exception e){Console.Error.WriteLine(e.Message);await Task.Delay(1000,ct);}
+  }
+ });
  app.MapPost("/api/admin/backup/export",(BackupRequest x,HttpContext c)=>{
   if(!Admin(c))return Denied();if(!BackupEnvelope.ValidPassphrase(x.Passphrase))return Results.BadRequest();
   try{return Results.File(BackupEnvelope.Seal(store.ExportSnapshot(),x.Passphrase),"application/octet-stream","DeoTis-Master-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+".dtbackup");}
@@ -242,6 +257,9 @@ if(!clientMode){
  store.Write(d=>{CaptureFlow.Recover(d);if(d.Active?.State=="Authorized"&&d.Captured>0)PhotoShare.EnsureToken(d);return true;});
  var http=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseProxy=false}){Timeout=TimeSpan.FromSeconds(4)};
  var gate=new SemaphoreSlim(1,1);bool online=false;
+ var clientEvents=new ChangePulse();var syncWake=new SemaphoreSlim(0,1);
+ store.Changed=()=>{clientEvents.Pulse();ChangePulse.Wake(syncWake);};
+ void SetOnline(bool value){if(online!=value){online=value;clientEvents.Pulse();}}
  async Task<T?> Remote<T>(ClientData d,string path,HttpMethod method,object? body=null,Action<HttpStatusCode>? status=null){
   using var req=new HttpRequestMessage(method,d.Master.TrimEnd('/')+"/api/device/"+path);req.Headers.Add("X-Room",d.Room);req.Headers.Add("X-Device-Key",d.Key);if(body!=null)req.Content=JsonContent.Create(body);
   try{using var pinned=d.Master.StartsWith("https://",StringComparison.OrdinalIgnoreCase)?LanIdentity.PinnedClient(d.Fingerprint):null;using var res=await (pinned??http).SendAsync(req);status?.Invoke(res.StatusCode);if(!res.IsSuccessStatusCode)return default;return await res.Content.ReadFromJsonAsync<T>();}catch{return default;}
@@ -291,8 +309,10 @@ if(!clientMode){
    store.Write(s=>{SupportRules.Clear(s);return true;});return Results.Ok();
   }finally{gate.Release();}
  });
+ app.MapGet("/api/client/events",(HttpContext c)=>ChangePulse.Stream(c,clientEvents,()=>clientEvents.Version.ToString()));
  app.MapGet("/api/client/state",()=>store.Read(d=>new{paired=d.Key!="",secure=d.Fingerprint!="",d.Room,online,d.Theme,d.Active,d.Stage,d.Captured,d.NextCapture,d.CapturePhase,shareUrl=PhotoShare.Url(d,port),d.Error,d.InitialFrame,d.Designs,d.Checkout,d.RetakeTargets,d.RetakeDone,d.RetakeUsed,d.Retakes,frames=Studio.Frames,filters=Studio.Filters,packages=Rules.Packages(d.Theme),sample=File.Exists(Path.Combine(root,"sample.jpg"))}));
  app.MapGet("/api/client/share-qr",(HttpContext c)=>store.Read<IResult>(d=>d.Active!=null&&c.Request.Query["order"]==d.Active.Id&&PhotoShare.Url(d,port) is {} url?Results.File(PhotoShare.Qr(url),"image/png"):Results.NotFound()));
+ app.MapGet("/share/{token}/events",(string token,HttpContext c)=>ChangePulse.Stream(c,clientEvents,()=>store.Read(d=>PhotoShare.Grant(d,token) is {} g?ChangePulse.GalleryKey(g):null)));
  app.MapGet("/share/{token}",(string token)=>store.Read<IResult>(d=>PhotoShare.Grant(d,token) is {} grant?Results.Content(PhotoShare.Page(token,grant),"text/html; charset=utf-8"):Results.NotFound()));
  app.MapGet("/share/{token}/photo/{index:int}",(string token,int index)=>store.Read<IResult>(d=>{
   var grant=PhotoShare.Grant(d,token);if(grant==null||index<1||index>grant.OriginalCount)return Results.NotFound();
@@ -325,11 +345,11 @@ if(!clientMode){
   await gate.WaitAsync();try{
    if(store.Read(d=>d.Active!=null))return Results.Conflict();
    using var ms=new MemoryStream();await c.Request.Body.CopyToAsync(ms);
-   try{DemoCamera.SetSample(root,ms.ToArray());return Results.Ok();}catch{return Results.BadRequest(new{error="Invalid JPG/PNG or dimensions"});}
+   try{DemoCamera.SetSample(root,ms.ToArray());clientEvents.Pulse();return Results.Ok();}catch{return Results.BadRequest(new{error="Invalid JPG/PNG or dimensions"});}
   }finally{gate.Release();}
  });
  app.MapPost("/api/client/sample/reset",async()=>{
-  await gate.WaitAsync();try{if(store.Read(d=>d.Active!=null))return Results.Conflict();File.Delete(Path.Combine(root,"sample.jpg"));return Results.Ok();}finally{gate.Release();}
+  await gate.WaitAsync();try{if(store.Read(d=>d.Active!=null))return Results.Conflict();File.Delete(Path.Combine(root,"sample.jpg"));clientEvents.Pulse();return Results.Ok();}finally{gate.Release();}
  });
  app.MapPost("/api/client/pair-secure",async(SecurePairRequest x)=>{
   if(!LanIdentity.TryAddress(x.Master,"https",out var uri)||!Rules.ValidRoomId(x.Room)||!LanIdentity.ValidCode(x.Code)||!LanIdentity.ValidFingerprint(x.Fingerprint))return Results.BadRequest();
@@ -346,7 +366,7 @@ if(!clientMode){
    }catch{return Results.StatusCode(503);}
    if(result==null||result.Room!=x.Room||result.Key.Length!=64)return Results.StatusCode(503);
    store.Write(d=>{d.Master=address;d.Room=x.Room;d.Key=result.Key;d.Fingerprint=pin;d.Theme=result.Theme;d.Error="";return true;});
-   online=false;return Results.Ok();
+   SetOnline(false);return Results.Ok();
   }finally{gate.Release();}
  });
  app.MapPost("/api/client/pair",async(PairRequest x)=>{
@@ -358,7 +378,7 @@ if(!clientMode){
    if(store.Read(d=>d.Key!=""))return Results.Conflict(new{error="Already paired; reset local data manually when idle"});
    var candidate=new ClientData{Master=uri.GetLeftPart(UriPartial.Authority),Room=x.Room,Key=x.Key};
    var theme=await Remote<GuestTheme>(candidate,"heartbeat",HttpMethod.Post,new Heartbeat("Idle",0));if(theme==null)return Results.StatusCode(503);
-   store.Write(d=>{d.Master=candidate.Master;d.Room=x.Room;d.Key=x.Key;d.Fingerprint="";d.Theme=theme;return true;});online=true;return Results.Ok();
+   store.Write(d=>{d.Master=candidate.Master;d.Room=x.Room;d.Key=x.Key;d.Fingerprint="";d.Theme=theme;return true;});SetOnline(true);return Results.Ok();
   }finally{gate.Release();}
  });
  async Task<IResult> ReconcileCreating(ClientData d){
@@ -490,14 +510,42 @@ if(!clientMode){
   while(!app.Lifetime.ApplicationStopping.IsCancellationRequested){
    await gate.WaitAsync();try{
     var d=store.Read(d=>d);if(d.Key!=""){
-     var theme=await Remote<GuestTheme>(d,"heartbeat",HttpMethod.Post,new Heartbeat(d.Stage,d.Theme.Version));online=theme!=null;
+     var theme=await Remote<GuestTheme>(d,"heartbeat",HttpMethod.Post,new Heartbeat(d.Stage,d.Theme.Version));SetOnline(theme!=null);
      if(theme!=null&&d.Stage=="Idle"&&theme.Version!=d.Theme.Version)store.Write(s=>{s.Theme=theme;return true;});
      if(theme!=null&&d.Active?.State=="Creating"){await ReconcileCreating(d);d=store.Read(s=>s);}
-     if(d.Active is {} active&&active.State=="Pending"){var o=await Remote<Order>(d,"orders/"+active.Id,HttpMethod.Get);if(o!=null)store.Write(s=>{s.Active=o;return true;});}
-     if(d.Active is {} final&&d.Stage=="Finishing"){var o=await Remote<Order>(d,"orders/"+final.Id+"/complete",HttpMethod.Post);if(o?.State=="Completed")store.Write(s=>{Studio.Archive(s);s.Active=null;s.Stage="Idle";s.Error="";return true;});}
+     if(theme!=null&&d.Active is {} active&&active.State=="Pending"){var o=await Remote<Order>(d,"orders/"+active.Id,HttpMethod.Get);if(o!=null)store.Write(s=>{s.Active=o;return true;});}
+     if(theme!=null&&d.Active is {} final&&d.Stage=="Finishing"){var o=await Remote<Order>(d,"orders/"+final.Id+"/complete",HttpMethod.Post);if(o?.State=="Completed")store.Write(s=>{Studio.Archive(s);s.Active=null;s.Stage="Idle";s.Error="";return true;});}
     }
    }catch(Exception e){Console.Error.WriteLine(e.Message);}finally{gate.Release();}
-   await Task.Delay(2000);
+   await syncWake.WaitAsync(TimeSpan.FromSeconds(5),app.Lifetime.ApplicationStopping);
+  }
+ });
+ // Persistent Master -> Client invalidation stream. Device authentication and
+ // pinned HTTPS are the same as existing request/response endpoints.
+ _=Task.Run(async()=>{
+  var stop=app.Lifetime.ApplicationStopping;
+  while(!stop.IsCancellationRequested){
+   var d=store.Read(s=>s);
+   if(d.Key!=""){
+    try{
+     var identity=ChangePulse.Identity(d);
+     using var transport=d.Master.StartsWith("https://",StringComparison.OrdinalIgnoreCase)?LanIdentity.PinnedClient(d.Fingerprint):new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseProxy=false}){Timeout=TimeSpan.FromSeconds(4)};
+     using var req=new HttpRequestMessage(HttpMethod.Get,d.Master.TrimEnd('/')+"/api/device/events");
+     req.Headers.Add("X-Room",d.Room);req.Headers.Add("X-Device-Key",d.Key);
+     using var response=await transport.SendAsync(req,HttpCompletionOption.ResponseHeadersRead,stop);
+     if(response.IsSuccessStatusCode){
+      using var reader=new StreamReader(await response.Content.ReadAsStreamAsync(stop));
+      while(!stop.IsCancellationRequested){
+       using var deadline=CancellationTokenSource.CreateLinkedTokenSource(stop);deadline.CancelAfter(TimeSpan.FromSeconds(8));
+       var line=await reader.ReadLineAsync(deadline.Token);
+       if(line==null||store.Read(ChangePulse.Identity)!=identity)break;
+       if(line=="data: changed"){ChangePulse.Wake(syncWake);clientEvents.Pulse();}
+      }
+     }
+    }catch(OperationCanceledException)when(stop.IsCancellationRequested){break;}catch{}
+    ChangePulse.Wake(syncWake);
+   }
+   try{await Task.Delay(1000,stop);}catch(OperationCanceledException){break;}
   }
  });
 }

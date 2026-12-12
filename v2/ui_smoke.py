@@ -61,6 +61,7 @@ with tempfile.TemporaryDirectory() as root:
             admin.locator("#password").fill("ui-test-passphrase")
             admin.locator("#loginForm button").click()
             expect(admin.locator("#workspace")).to_be_visible(timeout=20000)
+            expect(admin.locator("body")).to_have_attribute("data-realtime","connected")
             for tab in ADMIN_TABS:
                 admin.locator(f"aside [data-tab={tab}]").click()
                 expect(admin.locator(f"#{tab}")).to_be_visible()
@@ -103,6 +104,17 @@ with tempfile.TemporaryDirectory() as root:
                 guest.locator("#pairForm button").click()
             assert paired.value.ok, f"Pair request returned {paired.value.status}"
             expect(guest.locator("#begin")).to_be_visible(timeout=20000)
+            expect(guest.locator("body")).to_have_attribute("data-realtime","connected")
+            # No fixed-interval HTTP state polling while both streams are open.
+            idle_gets=[]
+            def count_idle(r):
+                if r.method=="GET" and r.url.endswith(("/api/client/state","/api/admin/state","/api/admin/support")):idle_gets.append(r.url)
+            admin.on("request",count_idle);guest.on("request",count_idle)
+            guest.wait_for_timeout(1500);idle_gets.clear()
+            guest.wait_for_timeout(3500)
+            assert not idle_gets, f"Unexpected idle polling: {idle_gets}"
+            admin.remove_listener("request",count_idle);guest.remove_listener("request",count_idle)
+            print("PASS realtime: browser SSE connected, no idle state polling")
             layout(guest,"guest-welcome",GUEST_SIZES)
             guest.locator("#guestHelp").click()
             expect(guest.locator("#guestSupport")).to_be_visible()
@@ -136,7 +148,7 @@ with tempfile.TemporaryDirectory() as root:
             expect(admin.locator("#orders [data-scenario=valid]")).to_be_visible()
             layout(admin,"admin-payments-populated",SIZES)
             admin.locator("#orders [data-scenario=valid]").click()
-            expect(guest.locator("#frameSelect")).to_be_visible(timeout=20000)
+            expect(guest.locator("#frameSelect")).to_be_visible(timeout=10000)
             layout(guest,"guest-frame",GUEST_SIZES)
             guest.locator("#frameCards .frameChoice").first.click()
             expect(guest.locator("#capture")).to_be_visible()
@@ -163,6 +175,8 @@ with tempfile.TemporaryDirectory() as root:
                 expect(photo).to_have_js_property("complete",True)
                 assert photo.evaluate("(el)=>el.naturalWidth>0"), "Gallery image failed to load"
                 layout(gallery,"guest-phone-gallery",[(390,844)])
+                expect(gallery.locator("article img")).to_have_count(2,timeout=20000)
+                print("PASS realtime: phone gallery received second image without reload")
             finally:
                 phone_context.close()
             expect(guest.locator("#studio")).to_be_visible(timeout=45000)
@@ -212,7 +226,7 @@ with tempfile.TemporaryDirectory() as root:
             print(f"PASS CSS browser: {len(coverage)} states / {layout_count} layouts")
             assert not errors,errors
             browser.close()
-            print("PASS: real Chromium Master/Guest UI journey, stable polling, unsaved guards, tabs and checkout")
+            print("PASS: real Chromium Master/Guest UI journey, stable realtime, unsaved guards, tabs and checkout")
     finally:
         for proc in processes:proc.terminate()
         for proc in processes:proc.wait(timeout=20)
