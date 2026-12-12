@@ -1,4 +1,5 @@
 const $=id=>document.getElementById(id);
+let phaseKey='',shotKey='';
 let state=null,selected='',requesting=false,loading=false,lastQr='',lastPhotos='',reconfigure=false,choosing=false,packageKey='',lastSession='',localFailure=false;
 const money=n=>Number(n).toLocaleString('vi-VN')+' đ';
 async function api(path,body){const r=await fetch(path,body===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});if(!r.ok){let detail;try{detail=(await r.json()).error}catch{}const e=Error(detail||({400:'Dữ liệu chưa hợp lệ',403:'Không có quyền',404:'Không tìm thấy',409:'Trạng thái đã thay đổi hoặc chưa đủ quyền lợi',503:'Chưa kết nối được Master'}[r.status]||'HTTP '+r.status));e.status=r.status;throw e}return r.json().catch(()=>null)}
@@ -31,11 +32,16 @@ function render(){
  for(const k of ['capture','cancel','retry','finish'])$(k).disabled=requesting||(k==='cancel'&&offline);
  show('payment',waiting);if(waiting){if(lastQr!==id){$('qr').src='/api/client/qr?order='+encodeURIComponent(id);lastQr=id}$('amount').textContent=money(o.price);$('orderId').textContent='Mã đơn: '+id;$('paymentStatus').textContent=offline?'Mất kết nối. Không thanh toán lại; chờ Master đối soát.':'Chờ Master xác nhận QR Demo hoặc tiền mặt Demo.'}else if(lastQr){$('qr').removeAttribute('src');lastQr=''}
  $('info').textContent=!o?(offline?'':choosing?'Chọn gói phù hợp':''):o.state==='Creating'?'Đang tạo đơn, không tạo đơn khác':waiting?'Thanh toán trước khi chụp':expired?'Đơn đã hết hạn hoặc đã hủy':frameSelection?'Đã cấp quyền chụp · Chọn khung ảnh':capturing?(stage==='Retaking'?'Chụp lại ảnh đã chọn':'Chuẩn bị tạo dáng'):error?'Lỗi camera Demo. Có thể thử lại cùng phiên: '+s.error:review?'Tạo những mẫu ảnh của riêng bạn':stage==='Delivery'?'Sản phẩm mô phỏng đã sẵn sàng':'Đang đồng bộ hoàn tất phiên';
- show('captureArea',capturing);$('captureProgress').max=stage==='Retaking'?s.retakeTargets.length||1:t.shots;$('captureProgress').value=stage==='Retaking'?s.retakeDone:s.captured;
+ show('captureArea',capturing);if(capturing)renderCapturePhase(s);$('captureProgress').max=stage==='Retaking'?s.retakeTargets.length||1:t.shots;$('captureProgress').value=stage==='Retaking'?s.retakeDone:s.captured;
  tick();const photoKey=id+':'+s.captured+':'+review+':'+delivery;if(lastPhotos!==photoKey){lastPhotos=photoKey;$('photos').replaceChildren(...Array.from({length:review||delivery?0:s.captured||0},(_,i)=>{const im=document.createElement('img');im.src='/api/client/photo/photo-'+(i+1)+'.jpg?order='+encodeURIComponent(id);im.alt='Ảnh '+(i+1);return im}))}
  show('studio',review);if(review)renderStudio(s);show('result',delivery);if(delivery)renderDelivery(s);
 }
-function tick(){if(!state)return;const o=state.active;if(o?.state==='Pending'){const n=Math.max(0,Math.ceil((Date.parse(o.expires)-Date.now())/1000));$('expiry').textContent=n?'Còn '+Math.floor(n/60)+':'+String(n%60).padStart(2,'0'):'Đang chờ đối soát hết hạn';}if(state.stage!=='Capturing'&&state.stage!=='Retaking'){$('count').textContent='';return}const n=Math.ceil((Date.parse(state.nextCapture)-Date.now())/1000);$('count').textContent=n>0?n:'…'}
+function renderCapturePhase(s){
+ const p=s.capturePhase||'Prepare',id=s.active.id,after=p==='After';const key=id+':'+p+':'+s.captured;
+ if(key!==phaseKey){phaseKey=key;const area=$('captureArea');area.dataset.phase=p.toLowerCase();$('capturePhaseTitle').textContent=p==='Prepare'?'Chuẩn bị tạo dáng':p==='Countdown'?'Nhìn vào camera':'Đã chụp ảnh!';const more=s.stage==='Retaking'?s.retakeDone<s.retakeTargets.length:s.captured<s.active.snapshot.shots;$('captureHint').textContent=after?(more?'Chuẩn bị chụp ảnh tiếp theo':'Hoàn tất · chuyển sang thiết kế'):p==='Prepare'?'Sẵn sàng trước khi đếm ngược':'Giữ dáng đến khi chụp';show('lastShot',after);if(after&&s.captured>0){const path='/api/client/photo/photo-'+s.captured+'.jpg?order='+encodeURIComponent(id);if(shotKey!==path){shotKey=path;$('lastShot').src=path;}}$('capturePhaseTitle').classList.remove('enter');void $('capturePhaseTitle').offsetWidth;$('capturePhaseTitle').classList.add('enter');}
+ updateShareBadge($('captureShare'),s,after);
+}
+function tick(){if(!state)return;const o=state.active;if(o?.state==='Pending'){const n=Math.max(0,Math.ceil((Date.parse(o.expires)-Date.now())/1000));$('expiry').textContent=n?'Còn '+Math.floor(n/60)+':'+String(n%60).padStart(2,'0'):'Đang chờ đối soát hết hạn';}if(state.stage!=='Capturing'&&state.stage!=='Retaking'){$('count').textContent='';return}const n=Math.ceil((Date.parse(state.nextCapture)-Date.now())/1000);const text=n>0?String(n):'…';if($('count').textContent!==text){$('count').textContent=text;$('count').classList.remove('enter');void $('count').offsetWidth;$('count').classList.add('enter')}}
 let refreshPending=false;
 async function refresh(force=false){if(loading){refreshPending=refreshPending||force;return}loading=true;try{state=await api('/api/client/state');localFailure=false;render()}catch(e){localFailure=true;if(state)render();message(e.message)}finally{loading=false;if(refreshPending){refreshPending=false;queueMicrotask(()=>refresh(true))}}}
 $('begin').onclick=()=>{choosing=true;render()};$('backWelcome').onclick=()=>{choosing=false;render()};
@@ -73,7 +79,7 @@ $('pairForm').onsubmit=async e=>{
 };
 $('start').onclick=()=>run('/api/client/start',{packageId:selected});
 $('capture').onclick=()=>run('/api/client/capture');$('cancel').onclick=async()=>{if(await askDialog('Hủy đơn chưa thanh toán?','Master sẽ kiểm tra giao dịch trước khi cho quay lại.'))run('/api/client/cancel')};
-$('finish').onclick=async()=>{if(state?.stage==='Finishing'||await askDialog('Kết thúc phiên?','Hãy tải ảnh đã chọn trước khi kết thúc. Bản Demo chưa có QR nhận ảnh sau phiên.',{confirmText:'Hoàn tất'}))run('/api/client/finish')};$('retry').onclick=()=>run('/api/client/retry-capture');
+$('finish').onclick=async()=>{if(state?.stage==='Finishing'||await askDialog('Kết thúc phiên?','Bạn có thể lưu ảnh bằng QR nội bộ cả sau khi kết thúc, miễn máy phòng chụp vẫn truy cập được.',{confirmText:'Hoàn tất'}))run('/api/client/finish')};$('retry').onclick=()=>run('/api/client/retry-capture');
 $('sampleFile').onchange=async()=>{const f=$('sampleFile').files[0];if(!f)return;if(f.size>2000000){message('Ảnh tối đa 2 MB');return}try{const res=await fetch('/api/client/sample',{method:'POST',body:f});if(!res.ok)throw Error('Không đổi được ảnh mẫu');message('Đã chọn ảnh demo');await refresh(true)}catch(e){message(e.message)}};
 $('sampleReset').onclick=()=>run('/api/client/sample/reset');
 if(window.chrome?.webview){show('fullscreen',true);$('fullscreen').onclick=()=>window.chrome.webview.postMessage('fullscreen')}

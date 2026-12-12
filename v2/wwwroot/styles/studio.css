@@ -10,8 +10,8 @@
 .designPaper { width: min(100%,310px); aspect-ratio: 2/3; display: flex; flex-direction: column; gap: 5px; padding: 5% 5% 7%; background: var(--white); box-shadow: var(--shadow-md); border: 1px solid var(--line); margin: 0 auto var(--space-3); overflow: hidden; }
 .designPaper.frame-ivory,.frame-ivory .frameMini { background: #f6ebd6; }
 .designPaper.frame-noir,.frame-noir .frameMini { background: #1c1c1c; color: #e7d3a6; }
-.designPaper img { min-height: 0; width: 100%; flex: 1 1 0; object-fit: cover; }
-.designPaper small { text-align: center; font-size: 9px; color: inherit; padding-top: var(--space-1); }
+.designPaper > img { min-height: 0; width: 100%; flex: 1 1 0; object-fit: cover; }
+.designPaper > small { text-align: center; font-size: 9px; color: inherit; padding-top: var(--space-1); }
 .filter-mono { filter: grayscale(1); }
 .filter-warm { filter: sepia(.22) saturate(1.18); }
 .filter-cool { filter: hue-rotate(9deg) saturate(.85); }
@@ -51,3 +51,7 @@
   .designPaper { width: min(180px,100%); }
   .guest #studioTabs button { padding: 6px; font-size: var(--text-xs); }
 }
+
+.designPaper .shareBadge,.studioCard .shareBadge { width: clamp(54px,30%,90px); }
+.studioCard .photoStage { width: min(100%,240px); margin-inline: auto; }
+.studioCard .photoStage > img { display: block; max-height: none; aspect-ratio: 2/3; }

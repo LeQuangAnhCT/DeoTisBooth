@@ -42,7 +42,7 @@ with tempfile.TemporaryDirectory() as root:
     def launch(role,port):
         exe=Path("out")/role/("DeoTisBooth-"+role.capitalize()+".exe")
         env=dict(os.environ,DEOTIS_MODE=role,DEOTIS_PORT=str(port),
-                 DEOTIS_TLS_PORT="5543",DEOTIS_DATA=str(Path(root)/role),DEOTIS_NO_BROWSER="1")
+                 DEOTIS_TLS_PORT="5543",DEOTIS_DATA=str(Path(root)/role),DEOTIS_NO_BROWSER="1",DEOTIS_SHARE_HOST="127.0.0.1")
         processes.append(subprocess.Popen([str(exe.resolve())],env=env))
     try:
         launch("master",5180);launch("client",5181)
@@ -77,7 +77,11 @@ with tempfile.TemporaryDirectory() as root:
             admin.locator("#appDialog [data-no]").click()
             expect(admin.locator("#target")).to_have_value("all")
             expect(admin.locator("#title")).to_have_value("Studio UI test")
-            admin.locator("#seconds").fill("5")
+            expect(admin.locator("#prepareSeconds")).to_have_value("5")
+            expect(admin.locator("#afterSeconds")).to_have_value("5")
+            admin.locator("#prepareSeconds").fill("2")
+            admin.locator("#seconds").fill("3")
+            admin.locator("#afterSeconds").fill("4")
             admin.locator("#shots").fill("2")
             admin.locator("#price").fill("10000")
             admin.locator("#publish button.primary").click()
@@ -138,8 +142,12 @@ with tempfile.TemporaryDirectory() as root:
             guest.locator("#capture").click()
             expect(guest.locator("#captureArea")).to_be_visible()
             layout(guest,"guest-capture",[(1024,768)])
-            expect(guest.locator("#studio")).to_be_visible(timeout=30000)
+            expect(guest.locator("#lastShot")).to_be_visible(timeout=20000)
+            expect(guest.locator("#captureShare a img")).to_be_visible()
+            layout(guest,"guest-photo-review",[(1024,768)])
+            expect(guest.locator("#studio")).to_be_visible(timeout=45000)
             expect(guest.locator("#studioTabs")).to_be_visible()
+            expect(guest.locator("#liveDesignPreview .shareBadge img")).to_be_visible()
             assert guest.locator("#studio").evaluate("(el)=>getComputedStyle(el).animationName")=="enterView"
             layout(guest,"guest-studio",[(1280,800),(1024,768),(800,600),(390,844)])
             assert guest.locator("#studioTabs button").first.evaluate("(el)=>el.getBoundingClientRect().height>=48")
@@ -164,7 +172,8 @@ with tempfile.TemporaryDirectory() as root:
             assert guest.locator("#appDialog [data-yes]").evaluate("(el)=>el.getBoundingClientRect().height>=48"),"Guest dialog touch target"
             guest.locator("#appDialog [data-yes]").click()
             expect(guest.locator("#result")).to_be_visible()
-            expect(guest.locator("#deliveryItems a")).to_have_count(1)
+            expect(guest.locator("#deliveryItems a.downloadLink")).to_have_count(1)
+            expect(guest.locator("#deliveryItems .shareBadge img")).to_be_visible()
             layout(guest,"guest-delivery",[(1024,768),(800,600)])
             guest.locator("#finish").click()
             guest.locator("#appDialog [data-yes]").click()

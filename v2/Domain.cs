@@ -1,11 +1,11 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 namespace DeoTis;
-public record GuestTheme(string Title="Make a memory.",string Background="#FFFFFF",string Image="",int Seconds=3,int Shots=3,int Price=0,int Version=1,Package[]? Catalog=null);
-public record ThemeOverride(string? Title=null,string? Background=null,string? Image=null,int? Seconds=null,int? Shots=null,int? Price=null);
+public record GuestTheme(string Title="Make a memory.",string Background="#FFFFFF",string Image="",int Seconds=5,int Shots=3,int Price=0,int Version=1,Package[]? Catalog=null,int PrepareSeconds=5,int AfterSeconds=5,bool ShareAfterCapture=true);
+public record ThemeOverride(string? Title=null,string? Background=null,string? Image=null,int? Seconds=null,int? Shots=null,int? Price=null,int? PrepareSeconds=null,int? AfterSeconds=null,bool? ShareAfterCapture=null);
 public record PackageCatalogRequest(Package[] Packages);
 public record DemoCashRequest(int Amount,bool Confirm);
-public record PublishRequest(string Target,string Title,string Background,string Image,int Seconds,int Shots,int Price);
+public record PublishRequest(string Target,string Title,string Background,string Image,int Seconds,int Shots,int Price,int PrepareSeconds=5,int AfterSeconds=5,bool ShareAfterCapture=true);
 public record CreateRoomRequest(string Id,string Name);
 public record RenameRoomRequest(string Name);
 public record PairRequest(string Master,string Room,string Key);
@@ -40,7 +40,7 @@ public record PrintSelection(string DesignId,int Copies);
 public record CheckoutRequest(PrintSelection[] Selections);
 public record CheckoutItem(string DesignId,int Revision,int Copies);
 public record RetakeMapping(int Original,int Replacement);
-public record CompletedSession(string OrderId,int Captured,List<Design> Designs,List<CheckoutItem> Checkout,List<RetakeMapping> Retakes,DateTimeOffset CompletedAt);
+public record CompletedSession(string OrderId,int Captured,List<Design> Designs,List<CheckoutItem> Checkout,List<RetakeMapping> Retakes,DateTimeOffset CompletedAt,string ShareToken="",bool ShareOriginals=false);
 public record LoginRequest(string Password);
 public sealed class Room {
  public string Id {get;set;}="";
@@ -74,6 +74,7 @@ public sealed class Order {
 public sealed class MasterData {
  public string Salt {get;set;}="";
  public string Hash {get;set;}="";
+ public bool CaptureTimingV2 {get;set;}
  public GuestTheme? GlobalTheme {get;set;}
  public List<Room> Rooms {get;set;}=[new(){Id="01"},new(){Id="02"}];
  public List<Order> Orders {get;set;}=[];
@@ -101,6 +102,9 @@ public sealed class ClientData {
  public string SupportId {get;set;}="";
  public string? SupportOrderId {get;set;}
  public DateTimeOffset? SupportOpened {get;set;}
+ public bool CaptureTimingV2 {get;set;}
+ public string CapturePhase {get;set;}="";
+ public string ShareToken {get;set;}="";
  public DateTimeOffset NextCapture {get;set;}
  public string Error {get;set;}="";
 }
@@ -113,16 +117,17 @@ public static class Rules {
  public static ThemeOverride Diff(GuestTheme room,GuestTheme global)=>new(
   room.Title==global.Title?null:room.Title,room.Background==global.Background?null:room.Background,
   room.Image==global.Image?null:room.Image,room.Seconds==global.Seconds?null:room.Seconds,
-  room.Shots==global.Shots?null:room.Shots,room.Price==global.Price?null:room.Price);
+  room.Shots==global.Shots?null:room.Shots,room.Price==global.Price?null:room.Price,
+  room.PrepareSeconds==global.PrepareSeconds?null:room.PrepareSeconds,room.AfterSeconds==global.AfterSeconds?null:room.AfterSeconds,room.ShareAfterCapture==global.ShareAfterCapture?null:room.ShareAfterCapture);
  public static GuestTheme Resolve(GuestTheme global,ThemeOverride o,int version)=>global with{
   Title=o.Title??global.Title,Background=o.Background??global.Background,Image=o.Image??global.Image,
-  Seconds=o.Seconds??global.Seconds,Shots=o.Shots??global.Shots,Price=o.Price??global.Price,Version=version};
- public static bool ValidResolved(GuestTheme t)=>ValidTheme(new("all",t.Title,t.Background,t.Image,t.Seconds,t.Shots,t.Price));
+  Seconds=o.Seconds??global.Seconds,Shots=o.Shots??global.Shots,Price=o.Price??global.Price,PrepareSeconds=o.PrepareSeconds??global.PrepareSeconds,AfterSeconds=o.AfterSeconds??global.AfterSeconds,ShareAfterCapture=o.ShareAfterCapture??global.ShareAfterCapture,Version=version};
+ public static bool ValidResolved(GuestTheme t)=>ValidTheme(new("all",t.Title,t.Background,t.Image,t.Seconds,t.Shots,t.Price,t.PrepareSeconds,t.AfterSeconds,t.ShareAfterCapture));
  public static void Expire(Order o){if(o.State=="Pending"&&DateTimeOffset.UtcNow>=o.Expires)o.State="Expired";}
 
  public static bool Same(string a,string b)=>CryptographicOperations.FixedTimeEquals(System.Text.Encoding.UTF8.GetBytes(a),System.Text.Encoding.UTF8.GetBytes(b));
  public static string PasswordHash(string password,string salt)=>Convert.ToHexString(Rfc2898DeriveBytes.Pbkdf2(password,Convert.FromHexString(salt),600000,HashAlgorithmName.SHA256,32));
- public static bool ValidTheme(PublishRequest x)=>x.Title!=null && x.Background!=null && x.Image!=null && x.Title.Length is >0 and <=100 && System.Text.RegularExpressions.Regex.IsMatch(x.Background,"^#[0-9a-fA-F]{6}$") && x.Seconds is >=1 and <=15 && x.Shots is >=1 and <=8 && x.Price is >=0 and <=10000000 && (x.Image=="" || ValidImage(x.Image));
+ public static bool ValidTheme(PublishRequest x)=>x.Title!=null && x.Background!=null && x.Image!=null && x.Title.Length is >0 and <=100 && System.Text.RegularExpressions.Regex.IsMatch(x.Background,"^#[0-9a-fA-F]{6}$") && x.Seconds is >=1 and <=30 && x.PrepareSeconds is >=1 and <=30 && x.AfterSeconds is >=1 and <=30 && x.Shots is >=1 and <=8 && x.Price is >=0 and <=10000000 && (x.Image=="" || ValidImage(x.Image));
  static bool ValidImage(string image){
   if(image.Length>2800000)return false;
   var split=image.IndexOf(','); if(split<0)return false;

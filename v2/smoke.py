@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory() as tmp:
     def launch(name,port):
         role='master' if name=='master' else 'client'
         exe=Path('out')/role/('DeoTisBooth-'+role.capitalize()+'.exe')
-        env=dict(os.environ,DEOTIS_MODE=role,DEOTIS_PORT=str(port),DEOTIS_DATA=str(Path(tmp)/name),DEOTIS_NO_BROWSER='1')
+        env=dict(os.environ,DEOTIS_MODE=role,DEOTIS_PORT=str(port),DEOTIS_DATA=str(Path(tmp)/name),DEOTIS_NO_BROWSER='1',DEOTIS_SHARE_HOST='127.0.0.1')
         p=subprocess.Popen([str(exe.resolve())],env=env)
         ps.append(p)
         return p
@@ -54,7 +54,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert db_snapshot('master')['rooms'][0]['name']=='Imported room'
         for i,r in enumerate(rooms):request(5081+i,'/api/client/pair',{'master':'http://127.0.0.1:5080','room':r['id'],'key':r['key']})
         def publish(target,title,price):
-            request(5080,'/api/admin/publish',{'target':target,'title':title,'background':'#ffffff','image':'','seconds':1,'shots':1,'price':price},admin)
+            request(5080,'/api/admin/publish',{'target':target,'title':title,'background':'#ffffff','image':'','seconds':2,'prepareSeconds':2,'afterSeconds':3,'shareAfterCapture':True,'shots':1,'price':price},admin)
         publish('all','Gold trial',50000)
         wait(lambda:all(request(p,'/api/client/state')['theme']['version']==2 for p in [5081,5082]))
         request(5081,'/api/client/start',{})
@@ -83,6 +83,13 @@ with tempfile.TemporaryDirectory() as tmp:
         request(5081,'/api/client/capture',{},expected=409)
         request(5081,'/api/client/frame',{'frame':'classic'})
         request(5081,'/api/client/capture',{})
+        first=request(5081,'/api/client/state');assert first['capturePhase']=='Prepare' and first['captured']==0
+        wait(lambda:request(5081,'/api/client/state')['capturePhase']=='Countdown')
+        wait(lambda:request(5081,'/api/client/state')['capturePhase']=='After')
+        first=request(5081,'/api/client/state');assert first['captured']==1 and first['shareUrl']
+        share=first['shareUrl']
+        with urllib.request.urlopen(share+'/photo/1') as r:assert r.read(2)==b'\xff\xd8'
+        with urllib.request.urlopen('http://127.0.0.1:5081/api/client/share-qr?order='+oid) as r:assert r.read(4)==b'\x89PNG'
         publish('all','Next version',0)
         wait(lambda:request(5082,'/api/client/state')['theme']['version']==3)
         assert request(5081,'/api/client/state')['theme']['version']==2
@@ -92,6 +99,13 @@ with tempfile.TemporaryDirectory() as tmp:
             assert img.read(2)==b'\xff\xd8'
         request(5081,'/api/client/checkout',{'selections':[{'designId':design['id'],'copies':1}]})
         request(5081,'/api/client/finish',{})
+        with urllib.request.urlopen(share+'/photo/1') as r:assert r.read(2)==b'\xff\xd8'
+        with urllib.request.urlopen(share+'/design/'+design['id']) as r:assert r.read(2)==b'\xff\xd8'
+        try:
+            urllib.request.urlopen(share+'/photo/2')
+            raise AssertionError('Unentitled photo')
+        except urllib.error.HTTPError as e:assert e.code==404
+        print('PASS: persistent capture phases, per-session QR and archived LAN gallery')
         wait(lambda:request(5081,'/api/client/state')['theme']['version']==3)
         request(5082,'/api/client/start',{})
         assert request(5082,'/api/client/state')['active']['state']=='Authorized'

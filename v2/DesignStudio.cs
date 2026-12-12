@@ -46,6 +46,8 @@ public static class Studio
         d.RetakeUsed = false;
         d.Retakes.Clear();
         d.Captured = 0;
+        d.CapturePhase = "";
+        d.ShareToken = "";
         SupportRules.Clear(d);
     }
 
@@ -53,7 +55,7 @@ public static class Studio
     {
         if (d.Active is {} o && !d.CompletedSessions.Any(s => s.OrderId == o.Id))
             d.CompletedSessions.Add(new(o.Id, d.Captured, d.Designs.ToList(),
-                d.Checkout.ToList(), d.Retakes.ToList(), DateTimeOffset.UtcNow));
+                d.Checkout.ToList(), d.Retakes.ToList(), DateTimeOffset.UtcNow,d.ShareToken,o.Snapshot.ShareAfterCapture));
         Reset(d);
     }
 }
