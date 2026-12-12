@@ -47,3 +47,5 @@ Prepare 5s per batch, countdown 5s per photo, show captured photo and next-shot 
 
 ### Preview 14 visual review follow-up
 Reviewed Preview 12 Chromium screenshot contact sheet. Prioritized room status above setup, compacted package grid, added representative Guest Designer preview, better empty states and chat roles, reduced persistent notice clutter. Fixed duplicate `.admin .tab > h1` rule detected by static CI. Actual updated screenshots require review after CI. QR corner and mobile gallery checks added.
+
+Follow-up: fixed Playwright gallery context page creation, added non-loopback-Host route isolation check, stage-specific Guest headings and compact Studio title. CI pending.

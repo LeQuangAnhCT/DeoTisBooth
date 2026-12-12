@@ -89,6 +89,13 @@ with tempfile.TemporaryDirectory() as tmp:
         first=request(5081,'/api/client/state');assert first['captured']==1 and first['shareUrl']
         share=first['shareUrl']
         with urllib.request.urlopen(share+'/photo/1') as r:assert r.read(2)==b'\xff\xd8'
+        # Emulate a phone Host on the LAN: only token-scoped gallery and CSS, not control API.
+        lanhost={'Host':'192.168.56.3:5081'}
+        with urllib.request.urlopen(urllib.request.Request(share,headers=lanhost)) as r:assert b'LOCAL GALLERY' in r.read()
+        try:
+            urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:5081/api/client/state',headers=lanhost))
+            raise AssertionError('LAN control endpoint exposed')
+        except urllib.error.HTTPError as e:assert e.code==403
         with urllib.request.urlopen('http://127.0.0.1:5081/api/client/share-qr?order='+oid) as r:assert r.read(4)==b'\x89PNG'
         publish('all','Next version',0)
         wait(lambda:request(5082,'/api/client/state')['theme']['version']==3)

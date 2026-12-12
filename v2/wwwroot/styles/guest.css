@@ -76,3 +76,11 @@
 
 .guest .chatBubble[data-sender=guest] { margin-left: auto; background: var(--accent-soft); }
 .guest .chatBubble { max-width: 88%; }
+
+/* Stage typography: brand headline belongs to welcome; active stages prioritize the task. */
+.guestApp:not([data-stage=idle]) .guest h1 { font-size: clamp(27px,4vw,40px); font-family: var(--font-ui); font-weight: 600; color: var(--ink); letter-spacing: -.025em; }
+.guestApp[data-stage=studio] .guest .experience { width: min(100%,1240px); }
+.guestApp[data-stage=studio] .guest #info { margin-bottom: var(--space-2); font-size: var(--text-sm); }
+.guestApp[data-stage=studio] .guest .studioHead h2 { font-size: 17px; }
+.guestApp .guest #steps { display: none; }
+.guestApp[data-stage=capture] .guest #journey { margin-bottom: var(--space-2); }

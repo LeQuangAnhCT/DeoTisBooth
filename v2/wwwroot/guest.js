@@ -17,9 +17,10 @@ function render(){
  $('status').textContent=s.paired?'PHÒNG '+s.room+' · '+(offline?'MẤT KẾT NỐI':'SẴN SÀNG KẾT NỐI'):'THIẾT LẬP CLIENT';
  $('status').dataset.online=String(!offline&&s.paired);
  if(!s.paired||reconfigure){syncPairMode();return;}
- $('title').textContent=t.title;$('guest').style.backgroundColor=t.background;$('guest').style.backgroundImage=t.image?'url("'+t.image+'")':'';
+ $('guest').style.backgroundColor=t.background;$('guest').style.backgroundImage=t.image?'url("'+t.image+'")':'';
  const waiting=o?.state==='Pending',expired=o?.state==='Expired'||o?.state==='Cancelled',review=stage==='Review',delivery=stage==='Delivery'||stage==='Finishing',capturing=stage==='Capturing'||stage==='Retaking',error=stage==='CaptureError',frameSelection=o?.state==='Authorized'&&stage==='Waiting';
- document.body.dataset.stage=review?'studio':delivery?'delivery':capturing?'capture':frameSelection?'frame':waiting?'payment':!o?'idle':'other';
+ document.body.dataset.stage=review?'studio':delivery?'delivery':capturing?'capture':frameSelection?'frame':waiting?'payment':!o?(offline?'maintenance':choosing?'packages':'idle'):'other';
+ $('title').textContent=review?'Thiết kế ảnh':delivery?'Ảnh của bạn':capturing||error?'Chụp ảnh':frameSelection?'Chọn khung ảnh':waiting?'Thanh toán':!o&&choosing&&!offline?'Chọn gói chụp':t.title;
  const step=delivery?5:review?4:capturing||error?3:frameSelection?2:o?1:0;
  $('steps').textContent=['01 / CHỌN GÓI','02 / THANH TOÁN','03 / CHỌN KHUNG','04 / CHỤP ẢNH','05 / THIẾT KẾ','06 / NHẬN ẢNH'][step];
  [...$('journey').children].forEach((li,i)=>{li.classList.toggle('current',i===step);li.classList.toggle('done',i<step);if(i===step)li.setAttribute('aria-current','step');else li.removeAttribute('aria-current')});
@@ -31,7 +32,7 @@ function render(){
  show('cancel',waiting||expired);show('retry',error);show('finish',delivery);
  for(const k of ['capture','cancel','retry','finish'])$(k).disabled=requesting||(k==='cancel'&&offline);
  show('payment',waiting);if(waiting){if(lastQr!==id){$('qr').src='/api/client/qr?order='+encodeURIComponent(id);lastQr=id}$('amount').textContent=money(o.price);$('orderId').textContent='Mã đơn: '+id;$('paymentStatus').textContent=offline?'Mất kết nối. Không thanh toán lại; chờ Master đối soát.':'Chờ Master xác nhận QR Demo hoặc tiền mặt Demo.'}else if(lastQr){$('qr').removeAttribute('src');lastQr=''}
- $('info').textContent=!o?(offline?'':choosing?'Chọn gói phù hợp':''):o.state==='Creating'?'Đang tạo đơn, không tạo đơn khác':waiting?'Thanh toán trước khi chụp':expired?'Đơn đã hết hạn hoặc đã hủy':frameSelection?'Đã cấp quyền chụp · Chọn khung ảnh':capturing?(stage==='Retaking'?'Chụp lại ảnh đã chọn':'Chuẩn bị tạo dáng'):error?'Lỗi camera Demo. Có thể thử lại cùng phiên: '+s.error:review?'Tạo những mẫu ảnh của riêng bạn':stage==='Delivery'?'Sản phẩm mô phỏng đã sẵn sàng':'Đang đồng bộ hoàn tất phiên';
+ $('info').textContent=!o?(offline?'':choosing?'Chọn gói phù hợp':''):o.state==='Creating'?'Đang tạo đơn, không tạo đơn khác':waiting?'Thanh toán trước khi chụp':expired?'Đơn đã hết hạn hoặc đã hủy':frameSelection?'Đã cấp quyền chụp · Chọn khung ảnh':capturing?(stage==='Retaking'?'Chụp lại · '+s.retakeDone+' / '+s.retakeTargets.length:'Đã chụp '+s.captured+' / '+t.shots+' ảnh'):error?'Lỗi camera Demo. Có thể thử lại cùng phiên: '+s.error:review?'Tạo những mẫu ảnh của riêng bạn':stage==='Delivery'?'Sản phẩm mô phỏng đã sẵn sàng':'Đang đồng bộ hoàn tất phiên';
  show('captureArea',capturing);if(capturing)renderCapturePhase(s);$('captureProgress').max=stage==='Retaking'?s.retakeTargets.length||1:t.shots;$('captureProgress').value=stage==='Retaking'?s.retakeDone:s.captured;
  tick();const photoKey=id+':'+s.captured+':'+review+':'+delivery;if(lastPhotos!==photoKey){lastPhotos=photoKey;$('photos').replaceChildren(...Array.from({length:review||delivery?0:s.captured||0},(_,i)=>{const im=document.createElement('img');im.src='/api/client/photo/photo-'+(i+1)+'.jpg?order='+encodeURIComponent(id);im.alt='Ảnh '+(i+1);return im}))}
  show('studio',review);if(review)renderStudio(s);show('result',delivery);if(delivery)renderDelivery(s);
