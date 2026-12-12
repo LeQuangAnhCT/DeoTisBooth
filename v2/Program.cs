@@ -315,7 +315,7 @@ if(!clientMode){
  app.MapPost("/api/device/quote",(QuoteRequest x,HttpContext c)=>store.Read<IResult>(d=>{
   var r=Authenticate(d,c);if(r==null)return Denied();if(!r.Accepting)return Results.Conflict(new{error="Phòng đã khóa nhận khách"});
   var p=Rules.Packages(r.Theme).FirstOrDefault(p=>p.Id==x.PackageId);if(p==null)return Results.BadRequest();
-  var q=MasterModules.Quote(d,r,p,x.Voucher);return q==null?Results.BadRequest(new{error="Voucher không hợp lệ hoặc đã hết lượt"}):Results.Ok(q);
+  var q=MasterModules.Quote(d,r,p,x.Voucher);return q==null?Results.BadRequest(new{error=MasterModules.VoucherError(d,r,p,x.Voucher)}):Results.Ok(q);
  }));
  app.MapPost("/api/device/orders",(OrderRequest x,HttpContext c)=>store.Write<IResult>(d=>{
   var r=Authenticate(d,c);if(r==null)return Denied();if(!Guid.TryParse(x.Id,out _))return Results.BadRequest();
@@ -325,7 +325,7 @@ if(!clientMode){
   foreach(var old in d.Orders.Where(o=>o.Room==r.Id))Rules.Expire(old);
   if(d.Orders.Any(o=>o.Room==r.Id&&(o.State=="Pending"||o.State=="Authorized")))return Results.Conflict(new{error="Room has active order"});
   var pack=Rules.Packages(r.Theme).FirstOrDefault(p=>p.Id==x.PackageId);if(pack==null)return Results.BadRequest();
-  var q=MasterModules.Quote(d,r,pack,x.Voucher);if(q==null)return Results.BadRequest(new{error="Voucher unavailable"});if(x.ExpectedPrice is {} expected&&expected!=q.Price)return Results.Conflict(new{error="Price changed; confirm new quote"});
+  var q=MasterModules.Quote(d,r,pack,x.Voucher);if(q==null)return Results.BadRequest(new{error=MasterModules.VoucherError(d,r,pack,x.Voucher)});if(x.ExpectedPrice is {} expected&&expected!=q.Price)return Results.Conflict(new{error="Price changed; confirm new quote"});
   var o=new Order{Id=x.Id,Room=r.Id,PackageId=pack.Id,LinkId=Guid.NewGuid().ToString("N"),Price=q.Price,BasePrice=q.BasePrice,Voucher=q.Voucher,DiscountId=q.DiscountId,SlotCount=pack.Slots,IncludedPrints=pack.IncludedPrints,MaxDesigns=pack.MaxDesigns,Version=r.Theme.Version,Snapshot=r.Theme with{Price=q.Price,Shots=pack.Shots},State=q.Price==0?"Authorized":"Pending"};d.Orders.Add(o);return Results.Ok(o);
  }));
  app.MapGet("/api/device/orders/{id}",(string id,HttpContext c)=>store.Write<IResult>(d=>{var r=Authenticate(d,c);if(r==null)return Denied();var o=d.Orders.Find(o=>o.Id==id&&o.Room==r.Id);if(o==null)return Results.NotFound();Rules.Expire(o);return Results.Ok(o);}));
@@ -346,9 +346,9 @@ if(!clientMode){
  var clientEvents=new ChangePulse();var syncWake=new SemaphoreSlim(0,1);
  store.Changed=()=>{clientEvents.Pulse();ChangePulse.Wake(syncWake);};
  void SetOnline(bool value){if(online!=value){online=value;clientEvents.Pulse();}}
- async Task<T?> Remote<T>(ClientData d,string path,HttpMethod method,object? body=null,Action<HttpStatusCode>? status=null){
+ async Task<T?> Remote<T>(ClientData d,string path,HttpMethod method,object? body=null,Action<HttpStatusCode>? status=null,Action<string>? failure=null){
   using var req=new HttpRequestMessage(method,d.Master.TrimEnd('/')+"/api/device/"+path);req.Headers.Add("X-Room",d.Room);req.Headers.Add("X-Device-Key",d.Key);if(body!=null)req.Content=JsonContent.Create(body);
-  try{using var pinned=d.Master.StartsWith("https://",StringComparison.OrdinalIgnoreCase)?LanIdentity.PinnedClient(d.Fingerprint):null;using var res=await (pinned??http).SendAsync(req);status?.Invoke(res.StatusCode);if(!res.IsSuccessStatusCode)return default;return await res.Content.ReadFromJsonAsync<T>();}catch{return default;}
+  try{using var pinned=d.Master.StartsWith("https://",StringComparison.OrdinalIgnoreCase)?LanIdentity.PinnedClient(d.Fingerprint):null;using var res=await (pinned??http).SendAsync(req);status?.Invoke(res.StatusCode);if(!res.IsSuccessStatusCode){if(failure!=null)try{var err=await res.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();if(err.TryGetProperty("error",out var e)&&e.ValueKind==System.Text.Json.JsonValueKind.String)failure(e.GetString()??"");}catch{}return default;}return await res.Content.ReadFromJsonAsync<T>();}catch{return default;}
  }
  app.MapGet("/",()=>Results.Redirect("/guest.html"));
  app.MapGet("/api/client/support",async()=>{
@@ -480,7 +480,7 @@ if(!clientMode){
  }
  app.MapPost("/api/client/quote",async(QuoteRequest x)=>{
   var d=store.Read(s=>s);if(d.Key==""||!online||d.Active!=null)return Results.Conflict();HttpStatusCode? status=null;
-  var q=await Remote<PriceQuote>(d,"quote",HttpMethod.Post,x,code=>status=code);return q!=null?Results.Ok(q):Results.Json(new{error="Không lấy được giá hoặc voucher không hợp lệ"},statusCode:status is {} code?(int)code:503);
+  string detail="";var q=await Remote<PriceQuote>(d,"quote",HttpMethod.Post,x,code=>status=code,error=>detail=error);return q!=null?Results.Ok(q):Results.Json(new{error=detail!=""?detail:"Không lấy được giá. Kiểm tra kết nối Master."},statusCode:status is {} code?(int)code:503);
  });
  app.MapPost("/api/client/start",async(StartRequest x)=>{
   await gate.WaitAsync();try{

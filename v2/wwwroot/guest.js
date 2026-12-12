@@ -6,11 +6,23 @@ async function api(path,body){const r=await fetch(path,body===undefined?{cache:'
 function show(id,yes){const el=$(id);const changed=el.classList.contains('hidden')===!!yes;el.classList.toggle('hidden',!yes);if(changed&&yes&&['welcome','maintenance','packages','payment','frameSelect','captureArea','studio','result','pair','guestSupport'].includes(id)){el.classList.remove('enter');void el.offsetWidth;el.classList.add('enter')}}
 function message(m){$('msg').textContent=m}
 async function run(path,body={}){if(requesting)return false;requesting=true;document.body.classList.add('requesting');render();let ok=false;try{await api(path,body);message('');ok=true;return true}catch(e){message(e.message);return false}finally{requesting=false;document.body.classList.remove('requesting');await refresh(true)}}
-function renderPackages(s){if(!s.packages.some(p=>p.id===selected))selected=s.packages[0]?.id||'';const key=JSON.stringify(s.packages);if(key!==packageKey){packageKey=key;$('packages').replaceChildren(...s.packages.map(p=>{const b=document.createElement('button');b.dataset.package=p.id;b.className='package';const h=document.createElement('b'),v=document.createElement('strong'),sub=document.createElement('span');h.textContent=p.name;v.textContent=p.price?money(p.price):'Miễn phí';sub.textContent=p.shots+' ảnh · '+(p.slots||Math.min(4,p.shots))+' ô · '+(p.includedPrints||1)+' bản in';b.append(h,v,sub);b.onclick=()=>{selected=p.id;render()};return b}))}for(const b of $('packages').children){b.classList.toggle('chosen',b.dataset.package===selected);b.setAttribute('aria-pressed',String(b.dataset.package===selected));b.disabled=requesting||!s.online||localFailure}}
+function renderPackages(s){if(!s.packages.some(p=>p.id===selected))selected=s.packages[0]?.id||'';const key=JSON.stringify(s.packages);if(key!==packageKey){packageKey=key;$('packages').replaceChildren(...s.packages.map(p=>{const b=document.createElement('button');b.dataset.package=p.id;b.className='package';const h=document.createElement('b'),v=document.createElement('strong'),sub=document.createElement('span');h.textContent=p.name;v.textContent=p.price?money(p.price):'Miễn phí';sub.textContent=p.shots+' ảnh · '+(p.slots||Math.min(4,p.shots))+' ô · '+(p.includedPrints||1)+' bản in';b.append(h,v,sub);b.onclick=()=>{selected=p.id;render();scheduleQuote(0)};return b}))}for(const b of $('packages').children){b.classList.toggle('chosen',b.dataset.package===selected);b.setAttribute('aria-pressed',String(b.dataset.package===selected));b.disabled=requesting||!s.online||localFailure}}
+let quoteTimer,quoteSerial=0,quoteKey='',quoteValue=null,quoteBusy=false,quoteValid=false,confirmBusy=false;
+function quoteContext(){return state&&!state.active&&choosing&&state.online&&!localFailure&&state.theme.accepting!==false&&selected&&!reconfigure?JSON.stringify([selected,$('voucherCode').value.trim().toUpperCase(),state.theme.version,state.room]):''}
+function invalidateQuote(){clearTimeout(quoteTimer);quoteSerial++;quoteKey='';quoteValue=null;quoteBusy=false;quoteValid=false;show('quoteTotals',false)}
+function quoteStatus(text,kind=''){const el=$('voucherStatus');el.textContent=text;el.dataset.state=kind;$('voucherCode').setAttribute('aria-invalid',String(kind==='error'))}
+function updateStart(){if(!state||state.active)return;$('start').disabled=requesting||confirmBusy||quoteBusy||!quoteValid||!quoteContext()||quoteKey!==quoteContext()}
+function displayQuote(q,key){quoteKey=key;quoteValue=q;quoteValid=true;const code=$('voucherCode').value.trim();$('quoteBase').textContent=money(q.basePrice);$('quoteDiscount').textContent='−'+money(q.basePrice-q.price);$('quotePrice').textContent=q.price?money(q.price):'Miễn phí';show('quoteTotals',true);quoteStatus(q.voucher?'Voucher hợp lệ · '+q.label:code?(q.discountId?'Đang áp dụng ưu đãi tốt hơn: '+q.label:'Voucher hợp lệ · Không giảm thêm cho gói này'):q.label?'Ưu đãi tự động · '+q.label:'Giá đã được xác nhận', 'ok')}
+function scheduleQuote(delay=300,force=false){
+ const key=quoteContext();if(!key){invalidateQuote();return}
+ if(!force&&key===quoteKey&&(quoteBusy||quoteValid))return;
+ clearTimeout(quoteTimer);const serial=++quoteSerial;quoteKey=key;quoteValue=null;quoteValid=false;quoteBusy=true;show('quoteTotals',false);quoteStatus('Đang kiểm tra giá…');updateStart();
+ quoteTimer=setTimeout(async()=>{try{const q=await api('/api/client/quote',{packageId:selected,voucher:$('voucherCode').value.trim().toUpperCase()});if(serial!==quoteSerial||key!==quoteContext())return;displayQuote(q,key)}catch(e){if(serial!==quoteSerial||key!==quoteContext())return;quoteStatus(e.message,'error')}finally{if(serial===quoteSerial){quoteBusy=false;updateStart()}}},delay);
+}
 function render(){
  const s=state;if(!s)return;
  const o=s.active,stage=s.stage,id=o?.id||'',t=o?.snapshot||s.theme,offline=!s.online||localFailure||(!o&&s.theme.accepting===false);
- if(lastSession&&lastSession!==id&&!id){choosing=false;selected='';$('voucherCode').value='';resetStudio();message('')}
+ if(lastSession&&lastSession!==id&&!id){choosing=false;selected='';$('voucherCode').value='';invalidateQuote();resetStudio();message('')}
  lastSession=id;
  show('guestHelp',s.paired&&!reconfigure);if(typeof syncGuestSupportContext==='function')syncGuestSupportContext(s);
  show('pair',!s.paired||reconfigure);show('flow',s.paired&&!reconfigure);
@@ -27,7 +39,7 @@ function render(){
  show('journey',!!o||choosing);show('welcome',!o&&!offline&&!choosing);show('maintenance',!o&&offline);
  show('packages',!o&&choosing&&!offline);show('voucherField',!o&&choosing&&!offline);show('backWelcome',!o&&choosing&&!offline);show('sampleSettings',!o&&!choosing);
  if(!o){renderPackages(s);$('source').textContent=s.sample?'Đang dùng ảnh đã chọn':'Camera ảnh mẫu tích hợp'}
- show('start',!o&&choosing&&!offline||o?.state==='Creating');$('start').textContent=o?'Thử tạo đơn lại':'Xác nhận gói';$('start').disabled=offline||requesting||!selected;
+ show('start',!o&&choosing&&!offline||o?.state==='Creating');$('start').textContent=o?'Thử tạo đơn lại':'Xác nhận gói';$('start').disabled=offline||requesting||!selected;if(!o){const key=quoteContext();if(key&&key!==quoteKey)scheduleQuote(0);else if(!key&&quoteKey)invalidateQuote();updateStart();}
  show('frameSelect',frameSelection);if(frameSelection)renderFrames(s);show('capture',frameSelection&&!!s.initialFrame);
  show('cancel',waiting||expired);show('retry',error);show('finish',delivery);
  for(const k of ['capture','cancel','retry','finish'])$(k).disabled=requesting||(k==='cancel'&&offline);
@@ -45,10 +57,11 @@ function renderCapturePhase(s){
 }
 
 // The camera owns the capture count. This view only animates an already saved JPEG.
-let captureListKey='',shotFlight=null,shotTarget=null,shotClone=null;
+let captureListKey='',shotFlight=null,shotTarget=null,shotClone=null,shotPop=null,flashAnimation=null,flightDue=0;
 function finishShotFlight(){
  const target=shotTarget,clone=shotClone,animation=shotFlight;
- shotTarget=shotClone=shotFlight=null;
+ shotTarget=shotClone=shotFlight=null;flightDue=0;
+ if(shotPop){shotPop.cancel();shotPop=null}if(flashAnimation){flashAnimation.cancel();flashAnimation=null}
  if(animation){animation.onfinish=null;animation.oncancel=null;animation.cancel()}
  if(clone)clone.remove();
  if(target){target.dataset.state='ready';$('lastShot').classList.add('shotLanded');}
@@ -57,7 +70,7 @@ function renderCaptureThumbs(s,active){
  const list=$('photos');if(!active){finishShotFlight();captureListKey='';return}
  const retake=s.stage==='Retaking',total=retake?s.retakeTargets.length:s.active.snapshot.shots,done=retake?s.retakeDone:s.captured,base=retake?s.captured-s.retakeDone:0;
  const key=s.active.id+':'+s.stage+':'+total+':'+base;
- if(key!==captureListKey){finishShotFlight();captureListKey=key;delete $('captureArea').dataset.lastFlight;list.replaceChildren(...Array.from({length:total},(_,i)=>{const slot=document.createElement('div');slot.className='captureThumb';slot.dataset.photo=String(base+i+1);slot.dataset.state='empty';const label=document.createElement('span');label.textContent='Ảnh '+(i+1);slot.append(label);return slot}));}
+ if(key!==captureListKey){finishShotFlight();captureListKey=key;delete $('captureArea').dataset.lastFlight;delete $('captureArea').dataset.lastFlash;list.replaceChildren(...Array.from({length:total},(_,i)=>{const slot=document.createElement('div');slot.className='captureThumb';slot.dataset.photo=String(base+i+1);slot.dataset.state='empty';const label=document.createElement('span');label.textContent='Ảnh '+(i+1);slot.append(label);return slot}));}
  for(let i=0;i<done&&i<total;i++){
   const slot=list.children[i];if(slot.dataset.state==='empty'){
    const im=document.createElement('img');im.alt='Ảnh '+(i+1);im.src='/api/client/photo/photo-'+(base+i+1)+'.jpg?order='+encodeURIComponent(s.active.id);slot.prepend(im);
@@ -71,13 +84,27 @@ function maybeFlyShot(s){
  const target=$('photos').querySelector('[data-photo="'+s.captured+'"][data-state=pending]');
  if(!target)return;
  const remaining=Date.parse(s.nextCapture)-Date.now();
- if(remaining>1050)return;
- const source=$('lastShot'),im=target.querySelector('img');
+ const source=$('lastShot'),im=target.querySelector('img'),area=$('captureArea');
+ if(!source.complete||!source.naturalWidth){if(remaining<120)target.dataset.state='ready';return}
+ if(matchMedia('(prefers-reduced-motion: reduce)').matches||remaining<120){target.dataset.state='ready';source.classList.add('shotLanded');return}
+ if(!flightDue){
+  // One flash per saved JPEG. A short review or late reconnect skips the
+  // extended presentation rather than extending the server's capture deadline.
+  if(remaining>=1350){
+   flashAnimation=$('shutterFlash').animate([{opacity:0},{opacity:.86,offset:.16},{opacity:0}],{duration:150,easing:'ease-out'});
+   shotPop=source.animate([{transform:'scale(.90)',opacity:.7},{transform:'scale(1)',opacity:1}],{duration:200,easing:'cubic-bezier(.22,.8,.25,1)',fill:'both'});
+   area.dataset.lastFlash=String(s.captured);
+   flightDue=performance.now()+700; // 200ms pop + 500ms hold
+   return;
+  }
+  flightDue=performance.now();
+ }
+ if(performance.now()<flightDue)return;
  const a=source.getBoundingClientRect(),b=im.getBoundingClientRect();
- if(remaining<120||!source.complete||!source.naturalWidth||!a.width||!b.width||matchMedia('(prefers-reduced-motion: reduce)').matches){target.dataset.state='ready';source.classList.add('shotLanded');return}
+ if(!a.width||!b.width){target.dataset.state='ready';source.classList.add('shotLanded');return}
  const clone=source.cloneNode();clone.removeAttribute('id');clone.className='captureFlight';clone.alt='';clone.setAttribute('aria-hidden','true');document.body.append(clone);
- shotTarget=target;shotClone=clone;source.classList.add('shotLanded');
- const duration=Math.min(720,remaining-100);
+ shotTarget=target;shotClone=clone;if(shotPop){shotPop.cancel();shotPop=null}source.classList.add('shotLanded');
+ const duration=Math.min(650,remaining-100);
  // Geometry is measured from the actual source and thumbnail, not hardcoded offsets.
  const start={left:a.left+'px',top:a.top+'px',width:a.width+'px',height:a.height+'px'};
  const end={left:b.left+'px',top:b.top+'px',width:b.width+'px',height:b.height+'px'};
@@ -88,7 +115,8 @@ function maybeFlyShot(s){
 function tick(){if(!state)return;const o=state.active;if(o?.state==='Pending'){const n=Math.max(0,Math.ceil((Date.parse(o.expires)-Date.now())/1000));$('expiry').textContent=n?'Còn '+Math.floor(n/60)+':'+String(n%60).padStart(2,'0'):'Đang chờ đối soát hết hạn';}if(state.stage!=='Capturing'&&state.stage!=='Retaking'){$('count').textContent='';return}if(state.capturePhase==='After'){if($('count').textContent)$('count').textContent='';maybeFlyShot(state);return}const n=Math.ceil((Date.parse(state.nextCapture)-Date.now())/1000);const text=n>0?String(n):'…';if($('count').textContent!==text){$('count').textContent=text;$('count').classList.remove('enter');void $('count').offsetWidth;$('count').classList.add('enter')}}
 let refreshPending=false;
 async function refresh(force=false){if(loading){refreshPending=true;return}loading=true;try{state=await api('/api/client/state');localFailure=false;render()}catch(e){localFailure=true;if(state)render();message(e.message)}finally{loading=false;if(refreshPending){refreshPending=false;queueMicrotask(()=>refresh(true))}}}
-$('begin').onclick=()=>{choosing=true;render()};$('backWelcome').onclick=()=>{choosing=false;render()};
+$('begin').onclick=()=>{choosing=true;render()};$('backWelcome').onclick=()=>{choosing=false;invalidateQuote();$('voucherCode').value='';render()};
+$('voucherCode').oninput=e=>{e.target.value=e.target.value.toUpperCase();scheduleQuote(300,true)};
 let previousPairMode='secure';
 function syncPairMode(){
  const secure=$('pairMode').value==='secure';
@@ -121,10 +149,21 @@ $('pairForm').onsubmit=async e=>{
  if(secure&&!/^[0-9a-f]{64}$/i.test(fingerprint)){message('Nhập đủ fingerprint SHA-256 (64 ký tự).');return}
  if(await run(secure?'/api/client/pair-secure':'/api/client/pair',secure?{...data,code:key,fingerprint}:{...data,key})){reconfigure=false;$('key').value='';await refresh(true)}
 };
-$('start').onclick=async()=>{if(requesting||!state)return;if(state.active?.state==='Creating'){await run('/api/client/start',{packageId:selected});return}const packageId=selected,voucher=$('voucherCode').value.trim();try{const q=await api('/api/client/quote',{packageId,voucher});if(state.active||selected!==packageId||$('voucherCode').value.trim()!==voucher)return;const p=state.packages.find(x=>x.id===packageId);if((q.price!==p?.price||voucher)&&!await askDialog('Xác nhận giá gói',money(q.basePrice)+' → '+money(q.price)+(q.label?' · '+q.label:'')))return;await run('/api/client/start',{packageId,voucher,expectedPrice:q.price})}catch(e){message(e.message)}};
+$('start').onclick=async()=>{
+ if(requesting||confirmBusy||!state)return;
+ if(state.active?.state==='Creating'){await run('/api/client/start',{packageId:selected});return}
+ const key=quoteContext(),shown=quoteValue;if(!key||!quoteValid||!shown||key!==quoteKey)return;
+ const [packageId,voucher]=JSON.parse(key);confirmBusy=true;updateStart();
+ try{
+  const q=await api('/api/client/quote',{packageId,voucher});if(key!==quoteContext())return;
+  displayQuote(q,key);
+  if(q.price!==shown.price||q.discountId!==shown.discountId){quoteStatus('Giá vừa thay đổi. Kiểm tra và xác nhận lại.','ok');return}
+  const ok=await run('/api/client/start',{packageId,voucher,expectedPrice:q.price});if(!ok&&!state?.active)scheduleQuote(0,true);
+ }catch(e){if(key===quoteContext()){quoteValid=false;quoteStatus(e.message,'error')}}finally{confirmBusy=false;updateStart()}
+};
 $('capture').onclick=()=>{try{if(state?.active?.snapshot?.studioOptions?.audio){captureAudio??=new AudioContext();captureAudio.resume().catch(()=>{})}}catch{}run('/api/client/capture')};$('cancel').onclick=async()=>{if(await askDialog('Hủy đơn chưa thanh toán?','Master sẽ kiểm tra giao dịch trước khi cho quay lại.'))run('/api/client/cancel')};
 $('finish').onclick=async()=>{if(state?.stage==='Finishing'||await askDialog('Kết thúc phiên?','Bạn có thể lưu ảnh bằng QR nội bộ cả sau khi kết thúc, miễn máy phòng chụp vẫn truy cập được.',{confirmText:'Hoàn tất'}))run('/api/client/finish')};$('retry').onclick=()=>run('/api/client/retry-capture');
 $('sampleFile').onchange=async()=>{const f=$('sampleFile').files[0];if(!f)return;if(f.size>2000000){message('Ảnh tối đa 2 MB');return}try{const res=await fetch('/api/client/sample',{method:'POST',body:f});if(!res.ok)throw Error('Không đổi được ảnh mẫu');message('Đã chọn ảnh demo');await refresh(true)}catch(e){message(e.message)}};
 $('sampleReset').onclick=()=>run('/api/client/sample/reset');
 if(window.chrome?.webview){show('fullscreen',true);$('fullscreen').onclick=()=>window.chrome.webview.postMessage('fullscreen')}
-refresh();connectRealtime('/api/client/events',()=>{refresh(true);if(typeof pollGuestSupport==='function')pollGuestSupport()});setInterval(tick,200);
+refresh();connectRealtime('/api/client/events',()=>{refresh(true).then(()=>{if(quoteContext()&&!confirmBusy&&!requesting)scheduleQuote(200,true)});if(typeof pollGuestSupport==='function')pollGuestSupport()});setInterval(tick,50);

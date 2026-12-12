@@ -334,7 +334,9 @@ with tempfile.TemporaryDirectory() as tmp:
         quote=request(5084,'/api/client/quote',{'packageId':'studio','voucher':'TEST10'})
         assert quote['price']==36000 and quote['discountId']=='PROMO20'
         request(5080,'/api/admin/discounts',{'id':'PROMO20','kind':'promotion','name':'Promo','mode':'percent','value':20,'enabled':False},admin)
-        quote=request(5084,'/api/client/quote',{'packageId':'studio','voucher':'TEST10'})
+        request(5080,'/api/admin/discounts',{'id':'OLD','kind':'voucher','name':'Expired','mode':'fixed','value':1000,'enabled':True,'until':'2020-01-01T00:00:00Z'},admin)
+        request(5084,'/api/client/quote',{'packageId':'studio','voucher':'OLD'},expected=400)
+        quote=request(5084,'/api/client/quote',{'packageId':'studio','voucher':' test10 '})
         assert quote['price']==40500 and quote['voucher']=='TEST10'
         request(5084,'/api/client/start',{'packageId':'studio','voucher':'TEST10','expectedPrice':40500})
         assert request(5084,'/api/client/state')['active']['price']==40500

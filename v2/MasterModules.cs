@@ -13,6 +13,17 @@ public static class MasterModules
  public static bool ValidStudio(StudioSettings? s)=>s!=null&&s.Frames!=null&&s.Filters!=null&&s.Frames.Length is >=1 and <=3&&s.Filters.Length is >=1 and <=4&&s.Frames.Distinct().Count()==s.Frames.Length&&s.Filters.Distinct().Count()==s.Filters.Length&&s.Frames.All(Studio.ValidFrame)&&s.Filters.All(f=>Studio.Filters.Contains(f))&&s.Filters.Contains("original");
  public static bool ValidRule(MasterData d,DiscountRule? x)=>x!=null&&x.Id!=null&&System.Text.RegularExpressions.Regex.IsMatch(x.Id,@"\A[A-Z0-9_-]{1,40}\z")&&x.Kind is "voucher" or "promotion"&&Rules.ValidRoomName(x.Name)&&x.Mode is "percent" or "fixed"&&x.Value>=1&&x.Value<=(x.Mode=="percent"?100:10000000)&&x.Limit is >=0 and <=1000000&&x.Room!=null&&x.Package!=null&&(x.Room==""||d.Rooms.Any(r=>r.Id==x.Room&&r.Enabled))&&(x.Package==""||Rules.Packages(d.GlobalTheme??new()).Any(p=>p.Id==x.Package))&&(x.From==null||x.Until==null||x.From<x.Until);
  public static bool Available(MasterData d,DiscountRule r,Room room,Package p,DateTimeOffset now)=>r.Enabled&&(r.Room==""||r.Room==room.Id)&&(r.Package==""||r.Package==p.Id)&&(r.From==null||r.From<=now)&&(r.Until==null||now<r.Until)&&(r.Limit==0||d.Orders.Count(o=>o.DiscountId==r.Id&&(o.State=="Authorized"||o.State=="Completed"||o.State=="Pending"&&o.Expires>now))<r.Limit);
+ public static string VoucherError(MasterData d,Room room,Package p,string? code)
+ {
+  var normalized=(code??"").Trim().ToUpperInvariant();var now=DateTimeOffset.UtcNow;
+  var r=d.Discounts.FirstOrDefault(x=>x.Kind=="voucher"&&x.Id==normalized);
+  if(r==null)return "Mã voucher không tồn tại";
+  if(!r.Enabled)return "Voucher đã ngừng sử dụng";
+  if(r.From is {} from&&from>now)return "Voucher chưa đến thời gian sử dụng";
+  if(r.Until is {} until&&now>=until)return "Voucher đã hết hạn";
+  if(r.Room!=""&&r.Room!=room.Id||r.Package!=""&&r.Package!=p.Id)return "Voucher không áp dụng cho phòng hoặc gói này";
+  return "Voucher đã hết lượt sử dụng";
+ }
  public static PriceQuote? Quote(MasterData d,Room room,Package p,string? code)
  {
   var now=DateTimeOffset.UtcNow;code=(code??"").Trim().ToUpperInvariant();

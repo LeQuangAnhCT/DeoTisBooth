@@ -70,3 +70,6 @@ Adds authenticated status/settings/test endpoints, outbound alert worker (disabl
 
 ## Preview 19 — capture presentation
 Removed QR overlay during captured-photo review, preserved Studio/delivery QR and gallery entitlement. Both default packages follow configured shot count (default 3); new package editor defaults to 3; saved custom catalog and authorized snapshots retained. Numbered stable thumbnail slots, no double countdown over review, actual saved JPEG animates to corresponding thumbnail in final ~720ms of review, reduced-motion fallback, no capture API triggered by animation. Chromium exercises three-shot count, first/final flight, no capture QR, phone gallery and final QR. CI pending.
+
+## Preview 20 — Larger capture, voucher quote and shutter motion
+Larger responsive capture viewport, wider package cards, centered voucher/price summary and quote feedback as code or package changes. Master revalidates price at order creation. Server distinguishes invalid, disabled, early, expired, wrong-scope and exhausted vouchers. Stale responses ignored. Capture effect uses one 150ms flash, 200ms pop, 500ms hold and ~650ms thumbnail flight after saved JPEG is loaded; server timing unchanged. Reduced-motion and short-phase fallback, no capture calls or QR overlay from animation. Browser and API regression additions; CI pending.
