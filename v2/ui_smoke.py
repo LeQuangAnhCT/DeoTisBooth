@@ -17,15 +17,24 @@ def wait_http(url):
 
 screenshots=Path("out/ui-screenshots")
 screenshots.mkdir(parents=True,exist_ok=True)
+coverage=set()
+layout_count=0
+ADMIN_TABS=["overview","rooms","designer","packages","payments","support","backup","devices","system"]
+SIZES=[(1280,800),(800,600),(390,844)]
+GUEST_SIZES=[(1024,768),(800,600),(390,844)]
 
 def layout(page, name, sizes):
+    global layout_count
+    coverage.add(name)
     original=page.viewport_size
     for width,height in sizes:
         page.set_viewport_size({"width":width,"height":height})
         page.evaluate("document.fonts.ready")
+        assert page.evaluate("""() => {const e=[...document.styleSheets].find(s=>s.href?.endsWith('/theme.css'));const imports=e?[...e.cssRules].filter(r=>r.type===CSSRule.IMPORT_RULE):[];return imports.length===5&&imports.every(r=>r.styleSheet&&r.styleSheet.cssRules.length>0)}"""), "Missing CSS import"
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth+2"), f"Horizontal overflow: {name} {width}x{height}"
         assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--gold').trim()")=="#b79550", "Design tokens missing"
-        page.screenshot(path=str(screenshots/f"{name}-{width}x{height}.png"),full_page=True)
+        page.screenshot(path=str(screenshots/f"{name}-{width}x{height}.png"),full_page=True,animations="disabled")
+        layout_count+=1
     page.set_viewport_size(original)
 
 with tempfile.TemporaryDirectory() as root:
@@ -48,21 +57,25 @@ with tempfile.TemporaryDirectory() as root:
                 page.on("pageerror",lambda e:errors.append(str(e)))
                 page.set_default_timeout(15000)
             admin.goto("http://127.0.0.1:5180/admin.html")
+            layout(admin,"admin-login",SIZES)
             admin.locator("#password").fill("ui-test-passphrase")
             admin.locator("#loginForm button").click()
             expect(admin.locator("#workspace")).to_be_visible(timeout=20000)
-            layout(admin,"admin-overview",[(1280,800),(1024,768),(800,600),(390,844)])
+            for tab in ADMIN_TABS:
+                admin.locator(f"aside [data-tab={tab}]").click()
+                expect(admin.locator(f"#{tab}")).to_be_visible()
+                layout(admin,"admin-"+tab,SIZES)
             admin.locator("aside [data-tab=designer]").click()
-            layout(admin,"admin-designer",[(1280,800),(800,600)])
             admin.locator("#title").fill("Studio UI test")
             admin.wait_for_timeout(3300)
             expect(admin.locator("#title")).to_have_value("Studio UI test")
             admin.locator("#target").select_option("01")
             expect(admin.locator("#appDialog")).to_be_visible()
+            layout(admin,"admin-dialog",[(1280,800),(390,844)])
             admin.locator("#appDialog [data-no]").click()
             expect(admin.locator("#target")).to_have_value("all")
             expect(admin.locator("#title")).to_have_value("Studio UI test")
-            admin.locator("#seconds").fill("1")
+            admin.locator("#seconds").fill("5")
             admin.locator("#shots").fill("2")
             admin.locator("#price").fill("10000")
             admin.locator("#publish button.primary").click()
@@ -71,9 +84,11 @@ with tempfile.TemporaryDirectory() as root:
             key=next(r["key"] for r in data["rooms"] if r["id"]=="01")
             guest.goto("http://127.0.0.1:5181/guest.html")
             expect(guest.locator("#pair")).to_be_visible()
+            layout(guest,"guest-pair-secure",GUEST_SIZES)
             guest.locator("#pairMode").select_option("legacy")
             expect(guest.locator("#fingerprintLabel")).to_be_hidden()
             expect(guest.locator("#key")).to_have_attribute("maxlength","64")
+            layout(guest,"guest-pair-legacy",GUEST_SIZES)
             guest.locator("#master").fill("http://127.0.0.1:5180")
             guest.locator("#key").fill(key)
             assert len(guest.locator("#key").input_value())==64, "Demo credential truncated"
@@ -81,7 +96,23 @@ with tempfile.TemporaryDirectory() as root:
                 guest.locator("#pairForm button").click()
             assert paired.value.ok, f"Pair request returned {paired.value.status}"
             expect(guest.locator("#begin")).to_be_visible(timeout=20000)
-            layout(guest,"guest-welcome",[(1024,768),(600,800)])
+            layout(guest,"guest-welcome",GUEST_SIZES)
+            guest.locator("#guestHelp").click()
+            expect(guest.locator("#guestSupport")).to_be_visible()
+            layout(guest,"guest-support",GUEST_SIZES)
+            guest.locator("#supportReasons button").first.click()
+            expect(guest.locator("#guestReply")).to_be_visible()
+            admin.locator("aside [data-tab=support]").click()
+            expect(admin.locator("#ticketList button").first).to_be_visible(timeout=20000)
+            admin.locator("#ticketList button").first.click()
+            expect(admin.locator("#replyForm")).to_be_visible(timeout=20000)
+            admin.locator("#replyText").fill("CSS demo support reply")
+            admin.locator("#replyForm button").first.click()
+            expect(guest.locator("#guestChat")).to_contain_text("CSS demo support reply",timeout=20000)
+            layout(admin,"admin-support-chat",SIZES)
+            layout(guest,"guest-support-chat",GUEST_SIZES)
+            guest.locator("#guestCloseSupport").click()
+            expect(guest.locator("#guestSupport")).to_be_hidden()
             guest.locator("#begin").click()
             expect(guest.locator("#packages [data-package=basic]")).to_be_visible()
             layout(guest,"guest-packages",[(1024,768),(800,600),(390,844)])
@@ -95,16 +126,24 @@ with tempfile.TemporaryDirectory() as root:
             layout(guest,"guest-payment",[(1024,768),(800,600)])
             expect(guest.locator("#capture")).not_to_be_visible()
             admin.locator("aside [data-tab=payments]").click()
+            expect(admin.locator("#orders [data-scenario=valid]")).to_be_visible()
+            layout(admin,"admin-payments-populated",SIZES)
             admin.locator("#orders [data-scenario=valid]").click()
             expect(guest.locator("#frameSelect")).to_be_visible(timeout=20000)
+            layout(guest,"guest-frame",GUEST_SIZES)
             guest.locator("#frameCards .frameChoice").first.click()
             expect(guest.locator("#capture")).to_be_visible()
             guest.locator("#capture").click()
+            expect(guest.locator("#captureArea")).to_be_visible()
+            layout(guest,"guest-capture",[(1024,768)])
             expect(guest.locator("#studio")).to_be_visible(timeout=30000)
             expect(guest.locator("#studioTabs")).to_be_visible()
             layout(guest,"guest-studio",[(1280,800),(1024,768),(800,600),(390,844)])
             assert guest.locator("#studioTabs button").first.evaluate("(el)=>el.getBoundingClientRect().height>=48")
             assert guest.locator(".designPaper").evaluate("(el)=>{const r=el.getBoundingClientRect();return Math.abs(r.width/r.height-2/3)<0.05}")
+            for i,tab in enumerate(["Ảnh","Khung","Filter","Mẫu đã lưu","Chụp lại","In ảnh"],1):
+                guest.locator("#studioTabs").get_by_role("button",name=tab,exact=True).click()
+                layout(guest,"studio-"+str(i),GUEST_SIZES)
             guest.locator("#studioTabs").get_by_role("button",name="Filter",exact=True).click()
             guest.locator("#studioPanel select").first.select_option("mono")
             expect(guest.locator("#draftStatus")).to_contain_text("chưa lưu")
@@ -118,6 +157,8 @@ with tempfile.TemporaryDirectory() as root:
             expect(guest.locator("#draftStatus")).to_contain_text("Đã lưu")
             guest.locator("#studioPanel").get_by_role("button",name="Xác nhận in Demo").click()
             expect(guest.locator("#appDialog")).to_be_visible()
+            layout(guest,"guest-dialog",GUEST_SIZES)
+            assert guest.locator("#appDialog [data-yes]").evaluate("(el)=>el.getBoundingClientRect().height>=48"),"Guest dialog touch target"
             guest.locator("#appDialog [data-yes]").click()
             expect(guest.locator("#result")).to_be_visible()
             expect(guest.locator("#deliveryItems a")).to_have_count(1)
@@ -128,6 +169,15 @@ with tempfile.TemporaryDirectory() as root:
             # At practical kiosk dimensions, no horizontal overflow.
             for page in [admin,guest]:
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth+2")
+            processes[0].terminate();processes[0].wait(timeout=20);processes.pop(0)
+            expect(guest.locator("#maintenance")).to_be_visible(timeout=25000)
+            layout(guest,"guest-maintenance",GUEST_SIZES)
+            guest.emulate_media(reduced_motion="reduce")
+            assert guest.locator("#guestHelp").evaluate("(el)=>parseFloat(getComputedStyle(el).transitionDuration)<=0.001")
+            required={"admin-login","admin-dialog","admin-support-chat","admin-payments-populated",*("admin-"+x for x in ADMIN_TABS),"guest-pair-secure","guest-pair-legacy","guest-welcome","guest-support","guest-support-chat","guest-packages","guest-payment","guest-frame","guest-capture","guest-studio","guest-dialog","guest-delivery","guest-maintenance",*("studio-"+str(x) for x in range(1,7))}
+            assert required<=coverage,required-coverage
+            (screenshots/"coverage.txt").write_text(f"PASS: {len(coverage)} states, {layout_count} viewport checks\n"+"\n".join(sorted(coverage)),encoding="utf-8")
+            print(f"PASS CSS browser: {len(coverage)} states / {layout_count} layouts")
             assert not errors,errors
             browser.close()
             print("PASS: real Chromium Master/Guest UI journey, stable polling, unsaved guards, tabs and checkout")

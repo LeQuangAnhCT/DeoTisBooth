@@ -1,10 +1,10 @@
+.guestApp { --control-height: var(--touch); --control-font: 16px; --control-pad: 12px 18px; }
 /* Guest kiosk: touch-first, independent of Admin. Inline theme settings still win. */
 .guest { min-height: 100dvh; display: grid; place-items: center; padding: clamp(12px,2.2vw,28px); background-color: var(--ivory); background-size: cover; background-position: center; }
 .guest .experience { width: min(100%,1100px); min-width: 0; padding: clamp(18px,3vw,36px); text-align: center; border: 1px solid var(--line); border-radius: var(--radius-lg); background: rgb(255 255 255 / 96%); box-shadow: var(--shadow-md); }
 .guest h1 { color: var(--gold-ink); font: 400 clamp(30px,5vw,58px)/1.15 var(--font-display); margin: var(--space-4) 0 var(--space-2); }
 .guest .brand { display: block; letter-spacing: clamp(2px,.45vw,5px); color: var(--gold-ink); font-size: var(--text-xs); font-weight: 600; overflow-wrap: anywhere; }
-.guest button,.guest .downloadLink { min-height: var(--touch); font-size: 16px; padding: 12px 18px; touch-action: manipulation; }
-.guest input,.guest select { min-height: var(--touch); font-size: 16px; }
+.guestApp button,.guestApp .downloadLink { touch-action: manipulation; }
 .guest #fullscreen { position: fixed; right: 12px; top: 12px; z-index: 6; min-height: 36px; padding: 7px 12px; font-size: var(--text-xs); box-shadow: var(--shadow-sm); }
 .guest #status { margin: var(--space-2) 0; font-size: var(--text-xs); letter-spacing: .7px; }
 .guest #status[data-online=true] { color: var(--success); }
@@ -12,7 +12,7 @@
 .guest #pair { max-width: 500px; margin: var(--space-4) auto; text-align: left; }
 .guest #pair form > button { width: 100%; }
 .guest #pairHint { display: block; }
-.guest .steps,.guest .eyebrow { color: var(--gold-ink); letter-spacing: 1.6px; font-size: var(--text-xs); margin: var(--space-3) 0; font-weight: 600; }
+.guest .steps,.guest .eyebrow { margin: var(--space-3) 0; }
 .guest #journey { display: flex; list-style: none; gap: 5px; padding: 0; margin: var(--space-3) auto; max-width: 800px; }
 .guest #journey li { flex: 1; min-width: 0; border-top: 3px solid var(--line); padding: 7px 3px; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
 .guest #journey li.current { border-color: var(--accent); color: var(--gold-ink); font-weight: 700; }
@@ -21,14 +21,14 @@
 .guest #welcome { padding: clamp(20px,5vh,48px) 8px; border: 0; background: transparent; }
 .guest #welcome .primary { min-height: 58px; min-width: min(240px,100%); margin-top: var(--space-3); font-size: 18px; }
 .guest #maintenance { background: var(--ivory); border-color: var(--line); }
-.guest #packages { grid-template-columns: repeat(auto-fit,minmax(min(200px,100%),1fr)); max-width: 850px; margin: 0 auto; }
+.guest #packages { --tile-min: 200px; --grid-gap: var(--space-4); max-width: 850px; margin: 0 auto; }
 .guest .package { flex-direction: column; gap: var(--space-3); min-height: 148px; padding: var(--space-5); }
 .guest .package strong { color: var(--gold-ink); font-size: clamp(22px,3vw,32px); font-variant-numeric: tabular-nums; }
 .guest .package span { color: var(--muted); font-size: var(--text-sm); }
 .guest #backWelcome { margin-top: var(--space-3); font-size: var(--text-sm); }
 .guest #sampleSettings { max-width: 480px; margin: var(--space-4) auto; font-size: var(--text-sm); color: var(--muted); }
 .guest #sampleSettings button { font-size: var(--text-sm); margin: var(--space-1); }
-.guest #payment { max-width: 500px; margin: var(--space-4) auto; padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius); background: var(--white); }
+.guest #payment { --surface-pad: var(--space-4); margin: var(--space-4) auto; }
 .guest #payment img { width: min(210px,100%); height: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); margin-bottom: var(--space-3); }
 .guest #amount { font-size: 28px; color: var(--gold-ink); font-variant-numeric: tabular-nums; }
 .guest #orderId { font-size: var(--text-xs); overflow-wrap: anywhere; }
@@ -46,10 +46,10 @@
 .guest .demoNotice { font-size: 11px; color: var(--muted); letter-spacing: .2px; margin: var(--space-5) 0 var(--space-3); }
 .guest #guestHelp { font-size: var(--text-sm); }
 .guest #guestSupport { margin: var(--space-4) auto; text-align: left; max-width: 620px; }
-.guest #supportReasons { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-3) 0; }
+.guest #supportReasons { margin: var(--space-3) 0; }
 .guest #guestSupport button { font-size: var(--text-sm); }
 .guest #guestChat { max-height: 35vh; overflow: auto; }
-.guest #msg:not(:empty) { position: sticky; bottom: 8px; z-index: 4; padding: var(--space-3); margin: var(--space-3) 0 0; color: var(--gold-ink); border: 1px solid var(--warning-line); border-radius: var(--radius-sm); background: var(--warning-bg); }
+.guest #msg:not(:empty) { position: sticky; bottom: 8px; z-index: 4; margin: var(--space-3) 0 0; }
 .requesting .guest button:not(#fullscreen) { pointer-events: none; cursor: progress; }
 @media(max-width: 600px) {
   .guest { padding: 8px; }

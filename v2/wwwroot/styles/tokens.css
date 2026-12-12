@@ -38,6 +38,9 @@
   --shadow-dialog: 0 16px 60px rgb(23 23 23 / 22%);
   --touch: 48px;
   --admin-control: 40px;
+  --control-height: var(--admin-control);
+  --control-font: var(--text-md);
+  --control-pad: 9px 15px;
   --header-height: 72px;
   --sidebar-width: 216px;
   --ease: cubic-bezier(.2,.7,.2,1);

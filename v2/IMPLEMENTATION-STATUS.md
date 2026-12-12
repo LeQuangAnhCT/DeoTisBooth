@@ -35,3 +35,6 @@ CI 48640518393 compiled both backends and passed API smoke, but Chromium failed 
 
 ## UI design-system refactor — Preview 11
 Replaced layered legacy CSS with a single entry point and five owned modules: tokens, shared primitives, Admin, Guest, Studio. Standardized Luxury Light palette, contrast, spacing, control sizes, focus states, reduced-motion support, responsive layouts and preview ratio. Local font stack only; no bundled font files. Existing HTML IDs, JS event contracts, server logic and data schema remain unchanged (version labels only). Chromium regression now checks horizontal overflow, shared token load, touch targets and design aspect ratio; uploads screenshots of sample screens. CI pending; no physical kiosk test.
+
+## Preview 12 — full CSS reuse and coverage
+Reviewed both HTML entry points, nine Admin tabs and six Studio tools. Consolidated surface, layout, status, notice and control primitives. Guest dialog inherits 48px control target. Added CSS parser/selector/token/import validation and expanded browser journey to every existing Admin tab and major Guest state including all Studio tabs, support chat, modal and disconnected maintenance. No schema or business logic changes. CI pending; no physical screen validation.
