@@ -26,7 +26,9 @@ def check(rules,location):
                 assert rule.lower_at_keyword=="import",(location,rule.lower_at_keyword)
             continue
         sel=tinycss2.serialize(rule.prelude).strip()
-        cssselect2.compile_selector_list(sel)
+        # cssselect2 is an HTML matcher, not a browser: it lacks ::backdrop.
+        # Chromium verifies the original selector separately in ui_smoke.py.
+        cssselect2.compile_selector_list(sel.replace('::backdrop',''))
         assert sel not in seen,(location,"Duplicate selector",sel)
         seen.add(sel);count+=1
         props=set()
