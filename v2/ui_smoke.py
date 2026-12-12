@@ -19,7 +19,7 @@ screenshots=Path("out/ui-screenshots")
 screenshots.mkdir(parents=True,exist_ok=True)
 coverage=set()
 layout_count=0
-ADMIN_TABS=["overview","rooms","designer","packages","payments","support","backup","devices","system","notifications"]
+ADMIN_TABS=["overview","rooms","designer","packages","payments","support","backup","devices","system","notifications","benefits","library","gallery"]
 SIZES=[(1280,800),(800,600),(390,844)]
 GUEST_SIZES=[(1024,768),(800,600),(390,844)]
 

@@ -13,10 +13,10 @@ public static class Studio
 
     public static bool ValidDesign(ClientData d, DesignRequest x) =>
         d.Active != null && x.Name != null && x.Name.Trim().Length is > 0 and <= 60 &&
-        !x.Name.Any(char.IsControl) && ValidFrame(x.Frame) &&
+        !x.Name.Any(char.IsControl) && ValidFrame(x.Frame) && MasterModules.Options(d.Active.Snapshot).Frames.Contains(x.Frame) &&
         x.Slots != null && x.Filters != null && x.Slots.Length == Slots(d.Active) &&
         x.Filters.Length == x.Slots.Length && x.Slots.Distinct().Count() == x.Slots.Length &&
-        x.Slots.All(i => i > 0 && i <= d.Captured) && x.Filters.All(f => Filters.Contains(f));
+        x.Slots.All(i => i > 0 && i <= d.Captured) && x.Filters.All(f => MasterModules.Options(d.Active.Snapshot).Filters.Contains(f));
 
     public static string FileName(string folder, Design design)
     {
@@ -30,7 +30,7 @@ public static class Studio
         if (d.Designs.Count > 0 || d.Active == null) return;
         var slots = Enumerable.Range(1, Slots(d.Active)).ToArray();
         var design = new Design(Guid.NewGuid().ToString("N"), "Mẫu 1",
-            ValidFrame(d.InitialFrame) ? d.InitialFrame : "classic",
+            MasterModules.Options(d.Active.Snapshot).Frames.Contains(d.InitialFrame) ? d.InitialFrame : MasterModules.Options(d.Active.Snapshot).Frames[0],
             slots, slots.Select(_ => "original").ToArray(), 1);
         DemoCamera.RenderDesign(folder, design);
         d.Designs.Add(design);

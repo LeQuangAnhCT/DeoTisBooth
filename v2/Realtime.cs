@@ -37,14 +37,14 @@ public sealed class ChangePulse
   }catch(OperationCanceledException)when(ct.IsCancellationRequested){}catch(IOException){}
  }
  public static string AdminKey(MasterData d)=>JsonSerializer.Serialize(new{
-  global=d.GlobalTheme?.Version,day=Operations.Day(DateTimeOffset.UtcNow),
-  rooms=d.Rooms.Select(r=>new{r.Id,r.Name,r.Enabled,r.SecureOnly,r.Key,r.State,r.ActiveOrderId,r.Captured,r.AppliedVersion,version=r.Theme.Version,online=Rules.Online(r)}),
+  global=d.GlobalTheme?.Version,business=d.BusinessRevision,day=Operations.Day(DateTimeOffset.UtcNow),
+  rooms=d.Rooms.Select(r=>new{r.Id,r.Name,r.Enabled,r.Accepting,r.SecureOnly,r.Key,r.State,r.ActiveOrderId,r.Captured,r.AppliedVersion,version=r.Theme.Version,online=Rules.Online(r)}),
   orders=d.Orders.Select(o=>new{o.Id,o.State,o.PaymentReference,o.PaymentMethod,o.Expires,o.PaidAt,o.CapturedAt,o.RetakeAt,o.CompletedAt,o.CancelledAt}),
   payments=d.PaymentEvents.Count,
   tickets=d.SupportTickets.Select(t=>new{t.Id,t.State,t.Updated,count=t.Messages.Count})
  });
  public static string DeviceKey(MasterData d,Room r)=>JsonSerializer.Serialize(new{
-  version=r.Theme.Version,
+  version=r.Theme.Version,r.Accepting,business=d.BusinessRevision,
   orders=d.Orders.Where(o=>o.Room==r.Id).Select(o=>new{o.Id,o.State,o.PaymentReference,o.PaymentMethod,o.Expires}),
   tickets=d.SupportTickets.Where(t=>t.Room==r.Id).Select(t=>new{t.Id,t.State,t.Updated,count=t.Messages.Count})
  });

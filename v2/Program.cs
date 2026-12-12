@@ -83,9 +83,26 @@ if(!clientMode){
  });
  app.MapPost("/api/auth/logout",(HttpContext c)=>{if(c.Request.Cookies.TryGetValue("dt_admin",out var token))sessions.TryRemove(token,out _);c.Response.Cookies.Delete("dt_admin");return Results.Ok();});
  app.MapGet("/api/admin/events",(HttpContext c)=>ChangePulse.Stream(c,masterEvents,()=>Admin(c)?store.Read(ChangePulse.AdminKey):null));
- app.MapGet("/api/admin/state",(HttpContext c)=>!Admin(c)?Denied():Results.Ok(store.Read(d=>new{rooms=d.Rooms.Select(r=>new{r.Id,r.Name,r.Enabled,r.SecureOnly,Key=r.SecureOnly?"":r.Key,r.State,r.ActiveOrderId,r.Captured,online=r.Enabled&&Rules.Online(r),r.AppliedVersion,r.Theme,r.Overrides}),globalTheme=d.GlobalTheme,orders=d.Orders.OrderByDescending(o=>o.Created).Take(100),reports=Operations.Report(d),notifications=Operations.Notices(d),paymentEvents=d.PaymentEvents.TakeLast(100).Reverse(),tls=new{port=tlsPort,fingerprint,legacyLan},total=d.Orders.Count(o=>o.State=="Completed")})));
+ app.MapGet("/api/admin/state",(HttpContext c)=>!Admin(c)?Denied():Results.Ok(store.Read(d=>new{rooms=d.Rooms.Select(r=>new{r.Id,r.Name,r.Enabled,r.SecureOnly,Key=r.SecureOnly?"":r.Key,r.State,r.Accepting,r.ActiveOrderId,r.Captured,online=r.Enabled&&Rules.Online(r),r.AppliedVersion,r.Theme,r.Overrides}),globalTheme=d.GlobalTheme,orders=d.Orders.OrderByDescending(o=>o.Created).Take(100),reports=Operations.Report(d),businessRevision=d.BusinessRevision,discounts=d.Discounts,studioOptions=MasterModules.Options(d.GlobalTheme??new()),gallery=MasterModules.Gallery(d),notifications=Operations.Notices(d),paymentEvents=d.PaymentEvents.TakeLast(100).Reverse(),tls=new{port=tlsPort,fingerprint,legacyLan},total=d.Orders.Count(o=>o.State=="Completed")})));
  app.MapGet("/api/admin/reports",(HttpContext c)=>!Admin(c)?Denied():Results.Ok(store.Read(Operations.Report)));
  app.MapGet("/api/admin/notifications",(HttpContext c)=>!Admin(c)?Denied():Results.Ok(store.Read(Operations.Notices)));
+ app.MapGet("/api/admin/vouchers",(HttpContext c)=>!Admin(c)?Denied():Results.Ok(store.Read(d=>d.Discounts.Where(x=>x.Kind=="voucher").ToArray())));
+ app.MapGet("/api/admin/promotions",(HttpContext c)=>!Admin(c)?Denied():Results.Ok(store.Read(d=>d.Discounts.Where(x=>x.Kind=="promotion").ToArray())));
+ app.MapPost("/api/admin/discounts",(DiscountRule x,HttpContext c)=>{
+  if(!Admin(c))return Denied();
+  return store.Write<IResult>(d=>{if(!MasterModules.ValidRule(d,x))return Results.BadRequest();var old=d.Discounts.Find(r=>r.Id==x.Id);if(old!=null&&old.Kind!=x.Kind)return Results.Conflict();if(old==null&&d.Discounts.Count>=200)return Results.Conflict();if(old!=null)d.Discounts.Remove(old);d.Discounts.Add(x);d.BusinessRevision++;return Results.Ok(true);});
+ });
+ app.MapGet("/api/admin/studio",(HttpContext c)=>!Admin(c)?Denied():Results.Ok(store.Read(d=>MasterModules.Options(d.GlobalTheme??new()))));
+ app.MapPost("/api/admin/studio",(StudioSettings x,HttpContext c)=>{
+  if(!Admin(c))return Denied();if(!MasterModules.ValidStudio(x))return Results.BadRequest();
+  return store.Write<IResult>(d=>{var g=d.GlobalTheme??new GuestTheme();d.GlobalTheme=g with{StudioOptions=x,Version=g.Version+1};foreach(var r in d.Rooms.Where(r=>r.Enabled))r.Theme=Rules.Resolve(d.GlobalTheme,r.Overrides??new(),r.Theme.Version+1);d.BusinessRevision++;return Results.Ok(true);});
+ });
+ app.MapGet("/api/admin/gallery",(HttpContext c)=>!Admin(c)?Denied():Results.Ok(store.Read(MasterModules.Gallery)));
+ app.MapGet("/api/admin/reports/export",(HttpContext c)=>!Admin(c)?Denied():Results.File(store.Read(MasterModules.RevenueCsv),"text/csv; charset=utf-8","deotis-revenue-demo.csv"));
+ app.MapPost("/api/admin/rooms/{id}/intake",(string id,RoomIntake x,HttpContext c)=>{
+  if(!Admin(c))return Denied();
+  return store.Write<IResult>(d=>{var r=d.Rooms.Find(r=>r.Id==id&&r.Enabled);if(r==null)return Results.NotFound();if(r.Accepting!=x.Accepting){r.Accepting=x.Accepting;r.Theme=r.Theme with{Version=r.Theme.Version+1};}return Results.Ok(true);});
+ });
  app.MapPost("/api/admin/rooms",(CreateRoomRequest x,HttpContext c)=>{
   if(!Admin(c))return Denied();
   if(!Rules.ValidRoomId(x.Id)||!Rules.ValidRoomName(x.Name))return Results.BadRequest();
@@ -235,16 +252,23 @@ if(!clientMode){
  app.MapPost("/api/device/heartbeat",(Heartbeat x,HttpContext c)=>store.Write<IResult>(d=>{
   var r=Authenticate(d,c);if(r==null)return Denied();foreach(var order in d.Orders.Where(o=>o.Room==r.Id))Rules.Expire(order);r.Seen=DateTimeOffset.UtcNow;r.State=Operations.RoomState(x.State);r.AppliedVersion=x.AppliedVersion;
   var active=d.Orders.Find(o=>o.Id==x.OrderId&&o.Room==r.Id&&(o.State=="Pending"||o.State=="Authorized"));
-  r.ActiveOrderId=active?.Id;r.Captured=active==null?0:Math.Clamp(x.Captured,0,active.Snapshot.Shots+4);Operations.Receive(d,r,x.Captures);return Results.Ok(r.Theme);
+  r.ActiveOrderId=active?.Id;r.Captured=active==null?0:Math.Clamp(x.Captured,0,active.Snapshot.Shots+4);Operations.Receive(d,r,x.Captures);return Results.Ok(r.Theme with{Accepting=r.Accepting});
+ }));
+ app.MapPost("/api/device/quote",(QuoteRequest x,HttpContext c)=>store.Read<IResult>(d=>{
+  var r=Authenticate(d,c);if(r==null)return Denied();if(!r.Accepting)return Results.Conflict(new{error="Phòng đã khóa nhận khách"});
+  var p=Rules.Packages(r.Theme).FirstOrDefault(p=>p.Id==x.PackageId);if(p==null)return Results.BadRequest();
+  var q=MasterModules.Quote(d,r,p,x.Voucher);return q==null?Results.BadRequest(new{error="Voucher không hợp lệ hoặc đã hết lượt"}):Results.Ok(q);
  }));
  app.MapPost("/api/device/orders",(OrderRequest x,HttpContext c)=>store.Write<IResult>(d=>{
   var r=Authenticate(d,c);if(r==null)return Denied();if(!Guid.TryParse(x.Id,out _))return Results.BadRequest();
   var existing=d.Orders.Find(o=>o.Id==x.Id);if(existing!=null)return existing.Room==r.Id?Results.Ok(existing):Denied();
+  if(!r.Accepting)return Results.Conflict(new{error="Room locked for new sessions"});
   if(r.Theme.Version!=x.Version)return Results.Conflict(new{error="Config changed; retry after sync"});
   foreach(var old in d.Orders.Where(o=>o.Room==r.Id))Rules.Expire(old);
   if(d.Orders.Any(o=>o.Room==r.Id&&(o.State=="Pending"||o.State=="Authorized")))return Results.Conflict(new{error="Room has active order"});
   var pack=Rules.Packages(r.Theme).FirstOrDefault(p=>p.Id==x.PackageId);if(pack==null)return Results.BadRequest();
-  var o=new Order{Id=x.Id,Room=r.Id,PackageId=pack.Id,LinkId=Guid.NewGuid().ToString("N"),Price=pack.Price,SlotCount=pack.Slots,IncludedPrints=pack.IncludedPrints,MaxDesigns=pack.MaxDesigns,Version=r.Theme.Version,Snapshot=r.Theme with{Price=pack.Price,Shots=pack.Shots},State=pack.Price==0?"Authorized":"Pending"};d.Orders.Add(o);return Results.Ok(o);
+  var q=MasterModules.Quote(d,r,pack,x.Voucher);if(q==null)return Results.BadRequest(new{error="Voucher unavailable"});if(x.ExpectedPrice is {} expected&&expected!=q.Price)return Results.Conflict(new{error="Price changed; confirm new quote"});
+  var o=new Order{Id=x.Id,Room=r.Id,PackageId=pack.Id,LinkId=Guid.NewGuid().ToString("N"),Price=q.Price,BasePrice=q.BasePrice,Voucher=q.Voucher,DiscountId=q.DiscountId,SlotCount=pack.Slots,IncludedPrints=pack.IncludedPrints,MaxDesigns=pack.MaxDesigns,Version=r.Theme.Version,Snapshot=r.Theme with{Price=q.Price,Shots=pack.Shots},State=q.Price==0?"Authorized":"Pending"};d.Orders.Add(o);return Results.Ok(o);
  }));
  app.MapGet("/api/device/orders/{id}",(string id,HttpContext c)=>store.Write<IResult>(d=>{var r=Authenticate(d,c);if(r==null)return Denied();var o=d.Orders.Find(o=>o.Id==id&&o.Room==r.Id);if(o==null)return Results.NotFound();Rules.Expire(o);return Results.Ok(o);}));
  app.MapPost("/api/device/orders/{id}/{action}",(string id,string action,HttpContext c)=>store.Write<IResult>(d=>{
@@ -314,7 +338,7 @@ if(!clientMode){
   }finally{gate.Release();}
  });
  app.MapGet("/api/client/events",(HttpContext c)=>ChangePulse.Stream(c,clientEvents,()=>clientEvents.Version.ToString()));
- app.MapGet("/api/client/state",()=>store.Read(d=>new{paired=d.Key!="",secure=d.Fingerprint!="",d.Room,online,d.Theme,d.Active,d.Stage,d.Captured,d.NextCapture,d.CapturePhase,shareUrl=PhotoShare.Url(d,port),d.Error,d.InitialFrame,d.Designs,d.Checkout,d.RetakeTargets,d.RetakeDone,d.RetakeUsed,d.Retakes,frames=Studio.Frames,filters=Studio.Filters,packages=Rules.Packages(d.Theme),sample=File.Exists(Path.Combine(root,"sample.jpg"))}));
+ app.MapGet("/api/client/state",()=>store.Read(d=>new{paired=d.Key!="",secure=d.Fingerprint!="",d.Room,online,d.Theme,d.Active,d.Stage,d.Captured,d.NextCapture,d.CapturePhase,shareUrl=PhotoShare.Url(d,port),d.Error,d.InitialFrame,d.Designs,d.Checkout,d.RetakeTargets,d.RetakeDone,d.RetakeUsed,d.Retakes,frames=MasterModules.Options(d.Active?.Snapshot??d.Theme).Frames,filters=MasterModules.Options(d.Active?.Snapshot??d.Theme).Filters,packages=Rules.Packages(d.Theme),sample=File.Exists(Path.Combine(root,"sample.jpg"))}));
  app.MapGet("/api/client/share-qr",(HttpContext c)=>store.Read<IResult>(d=>d.Active!=null&&c.Request.Query["order"]==d.Active.Id&&PhotoShare.Url(d,port) is {} url?Results.File(PhotoShare.Qr(url),"image/png"):Results.NotFound()));
  app.MapGet("/share/{token}/events",(string token,HttpContext c)=>ChangePulse.Stream(c,clientEvents,()=>store.Read(d=>PhotoShare.Grant(d,token) is {} g?ChangePulse.GalleryKey(g):null)));
  app.MapGet("/share/{token}",(string token)=>store.Read<IResult>(d=>PhotoShare.Grant(d,token) is {} grant?Results.Content(PhotoShare.Page(token,grant),"text/html; charset=utf-8"):Results.NotFound()));
@@ -388,7 +412,7 @@ if(!clientMode){
  async Task<IResult> ReconcileCreating(ClientData d){
   if(d.Active is not {State:"Creating"} active)return Results.Conflict();
   HttpStatusCode? status=null;
-  var o=await Remote<Order>(d,"orders",HttpMethod.Post,new OrderRequest(active.Id,active.Version,active.PackageId),code=>status=code);
+  var o=await Remote<Order>(d,"orders",HttpMethod.Post,new OrderRequest(active.Id,active.Version,active.PackageId,active.Voucher,active.ExpectedPrice),code=>status=code);
   if(o!=null){store.Write(s=>{s.Active=o;s.Error="";return true;});return Results.Ok();}
   if(status==HttpStatusCode.Conflict||status==HttpStatusCode.BadRequest){
    store.Write(s=>{s.Active=null;s.Stage="Idle";s.Error="Refresh configuration or check active order at Master";return true;});
@@ -396,13 +420,17 @@ if(!clientMode){
   }
   return Results.StatusCode(503);
  }
+ app.MapPost("/api/client/quote",async(QuoteRequest x)=>{
+  var d=store.Read(s=>s);if(d.Key==""||!online||d.Active!=null)return Results.Conflict();HttpStatusCode? status=null;
+  var q=await Remote<PriceQuote>(d,"quote",HttpMethod.Post,x,code=>status=code);return q!=null?Results.Ok(q):Results.Json(new{error="Không lấy được giá hoặc voucher không hợp lệ"},statusCode:status is {} code?(int)code:503);
+ });
  app.MapPost("/api/client/start",async(StartRequest x)=>{
   await gate.WaitAsync();try{
    var d=store.Read(d=>d);if(d.Key=="")return Results.Conflict();
    if(d.Active==null){
-    if(!online)return Results.StatusCode(503);
+    if(!online)return Results.StatusCode(503);if(!d.Theme.Accepting)return Results.Conflict(new{error="Phòng đã khóa nhận khách"});
     var pack=Rules.Packages(d.Theme).FirstOrDefault(p=>p.Id==x.PackageId);if(pack==null)return Results.BadRequest();
-    d=store.Write(s=>{s.Active=new Order{Id=Guid.NewGuid().ToString(),Room=s.Room,PackageId=pack.Id,Price=pack.Price,SlotCount=pack.Slots,IncludedPrints=pack.IncludedPrints,MaxDesigns=pack.MaxDesigns,Version=s.Theme.Version,Snapshot=s.Theme with{Price=pack.Price,Shots=pack.Shots},State="Creating"};Studio.Reset(s);s.Stage="Waiting";s.Error="";return s;});
+    d=store.Write(s=>{s.Active=new Order{Id=Guid.NewGuid().ToString(),Room=s.Room,PackageId=pack.Id,Price=pack.Price,Voucher=x.Voucher??"",ExpectedPrice=x.ExpectedPrice,SlotCount=pack.Slots,IncludedPrints=pack.IncludedPrints,MaxDesigns=pack.MaxDesigns,Version=s.Theme.Version,Snapshot=s.Theme with{Price=pack.Price,Shots=pack.Shots},State="Creating"};Studio.Reset(s);s.Stage="Waiting";s.Error="";return s;});
    }
    if(d.Active!.State=="Creating")return await ReconcileCreating(d);
 
@@ -413,7 +441,7 @@ if(!clientMode){
   if(!Studio.ValidFrame(x.Frame))return Results.BadRequest();
   await gate.WaitAsync();try{return store.Write<IResult>(d=>{
    if(d.Active?.State!="Authorized"||d.Stage!="Waiting")return Results.Conflict();
-   d.InitialFrame=x.Frame;return Results.Ok();
+   if(!MasterModules.Options(d.Active.Snapshot).Frames.Contains(x.Frame))return Results.BadRequest();d.InitialFrame=x.Frame;return Results.Ok();
   });}finally{gate.Release();}
  });
  app.MapPost("/api/client/designs",async(DesignRequest x)=>{

@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 namespace DeoTis;
-public record GuestTheme(string Title="Make a memory.",string Background="#FFFFFF",string Image="",int Seconds=5,int Shots=3,int Price=0,int Version=1,Package[]? Catalog=null,int PrepareSeconds=5,int AfterSeconds=5,bool ShareAfterCapture=true);
+public record GuestTheme(string Title="Make a memory.",string Background="#FFFFFF",string Image="",int Seconds=5,int Shots=3,int Price=0,int Version=1,Package[]? Catalog=null,int PrepareSeconds=5,int AfterSeconds=5,bool ShareAfterCapture=true,StudioSettings? StudioOptions=null,bool Accepting=true);
 public record ThemeOverride(string? Title=null,string? Background=null,string? Image=null,int? Seconds=null,int? Shots=null,int? Price=null,int? PrepareSeconds=null,int? AfterSeconds=null,bool? ShareAfterCapture=null);
 public record PackageCatalogRequest(Package[] Packages);
 public record DemoCashRequest(int Amount,bool Confirm);
@@ -14,8 +14,8 @@ public record SecurePairRequest(string Master,string Room,string Code,string Fin
 public record SecurePairResult(string Room,string Key,GuestTheme Theme);
 public record CaptureNotice(string OrderId,string Kind,int Count,DateTimeOffset At);
 public record Heartbeat(string State,int AppliedVersion,string? OrderId=null,int Captured=0,CaptureNotice[]? Captures=null);
-public record OrderRequest(string Id,int Version,string PackageId="basic");
-public record StartRequest(string PackageId="basic");
+public record OrderRequest(string Id,int Version,string PackageId="basic",string Voucher="",int? ExpectedPrice=null);
+public record StartRequest(string PackageId="basic",string Voucher="",int? ExpectedPrice=null);
 public record DemoPaymentRequest(string Scenario="valid");
 public record DemoWebhook(string OrderId,string LinkId,string Reference,int Amount,string Status,string Signature);
 public record Package(string Id,string Name,int Shots,int Price,int Slots=0,int IncludedPrints=1,int MaxDesigns=5);
@@ -47,6 +47,7 @@ public sealed class Room {
  public string Id {get;set;}="";
  public string Name {get;set;}="";
  public bool Enabled {get;set;}=true;
+ public bool Accepting {get;set;}=true;
  public bool SecureOnly {get;set;}
  public string Key {get;set;}=Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
  public GuestTheme Theme {get;set;}=new();
@@ -61,6 +62,10 @@ public sealed class Order {
  public string Id {get;set;}="";
  public string Room {get;set;}="";
  public int Price {get;set;}
+ public int? BasePrice {get;set;}
+ public string Voucher {get;set;}="";
+ public string DiscountId {get;set;}="";
+ public int? ExpectedPrice {get;set;}
  public int Version {get;set;}
  public GuestTheme Snapshot {get;set;}=new();
  public string State {get;set;}="Pending";
@@ -89,6 +94,8 @@ public sealed class MasterData {
  public List<Order> Orders {get;set;}=[];
  public string DemoSecret {get;set;}=Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
  public List<PaymentEvent> PaymentEvents {get;set;}=[];
+ public List<DiscountRule> Discounts {get;set;}=[];
+ public int BusinessRevision {get;set;}
  public List<SupportTicket> SupportTickets {get;set;}=[];
 }
 public sealed class ClientData {

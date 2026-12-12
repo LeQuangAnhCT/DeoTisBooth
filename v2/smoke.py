@@ -55,6 +55,7 @@ with tempfile.TemporaryDirectory() as tmp:
         request(5080,'/api/admin/state',expected=403)
         request(5080,'/api/admin/events',expected=403)
         request(5080,'/api/admin/reports',expected=403)
+        for route in ['vouchers','promotions','studio','gallery','reports/export']:request(5080,'/api/admin/'+route,expected=403)
         request(5080,'/api/admin/notifications',expected=403)
         request(5080,'/api/device/events',expected=403)
         admin=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
@@ -86,6 +87,7 @@ with tempfile.TemporaryDirectory() as tmp:
         request(5080,'/api/admin/demo-payment/'+oid,{'scenario':'valid'},admin)
         request(5080,'/api/admin/demo-payment/'+oid,{'scenario':'duplicate'},admin)
         report=request(5080,'/api/admin/reports',client=admin)
+        with admin.open('http://127.0.0.1:5080/api/admin/reports/export') as csv:assert b'50000' in csv.read()
         assert report['totalRevenue']==50000 and report['todayRevenue']==50000 and report['todayPayments']==1
         assert sum(n['kind']=='PaymentVerified' and n['orderId']==oid for n in request(5080,'/api/admin/notifications',client=admin))==1
         wait(lambda:request(5081,'/api/client/state')['active']['state']=='Authorized')
@@ -150,6 +152,14 @@ with tempfile.TemporaryDirectory() as tmp:
         assert all(order[k] for k in ['created','paidAt','capturedAt','completedAt'])
         assert request(5080,'/api/admin/reports',client=admin)['totalRevenue']==50000
         print('PASS operations: verified revenue, deduplicated capture notice and order timestamps')
+        assert any(x['id']==oid for x in request(5080,'/api/admin/gallery',client=admin))
+        rule={'id':'TEST10','kind':'voucher','name':'Test voucher','mode':'percent','value':10,'enabled':True,'limit':1}
+        request(5080,'/api/admin/discounts',rule,admin)
+        assert request(5080,'/api/admin/vouchers',client=admin)[0]['id']=='TEST10'
+        rule.update(id='PROMO20',kind='promotion',value=20,enabled=False)
+        request(5080,'/api/admin/discounts',rule,admin)
+        assert request(5080,'/api/admin/promotions',client=admin)[0]['id']=='PROMO20'
+        assert 'classic' in request(5080,'/api/admin/studio',client=admin)['frames']
         with urllib.request.urlopen(share+'/photo/1') as r:assert r.read(2)==b'\xff\xd8'
         with urllib.request.urlopen(share+'/design/'+design['id']) as r:assert r.read(2)==b'\xff\xd8'
         try:
