@@ -20,7 +20,11 @@ def check(rules,location):
     for rule in rules:
         assert rule.type!="error",(location,rule)
         if rule.type=="at-rule":
-            if rule.lower_at_keyword=="media":
+            if rule.lower_at_keyword=="keyframes":
+                for frame in tinycss2.parse_rule_list(rule.content,skip_whitespace=True,skip_comments=True):
+                    assert frame.type=="qualified-rule",(location,frame)
+                    assert all(d.type=="declaration" for d in tinycss2.parse_declaration_list(frame.content,skip_whitespace=True,skip_comments=True)),location
+            elif rule.lower_at_keyword=="media":
                 check(tinycss2.parse_rule_list(rule.content,skip_whitespace=True,skip_comments=True),location+" media")
             else:
                 assert rule.lower_at_keyword=="import",(location,rule.lower_at_keyword)

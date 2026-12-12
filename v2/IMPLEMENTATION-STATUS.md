@@ -38,3 +38,6 @@ Replaced layered legacy CSS with a single entry point and five owned modules: to
 
 ## Preview 12 — full CSS reuse and coverage
 Reviewed both HTML entry points, nine Admin tabs and six Studio tools. Consolidated surface, layout, status, notice and control primitives. Guest dialog inherits 48px control target. Added CSS parser/selector/token/import validation and expanded browser journey to every existing Admin tab and major Guest state including all Studio tabs, support chat, modal and disconnected maintenance. No schema or business logic changes. CI pending; no physical screen validation.
+
+## Preview 13 — UI navigation and shared motion
+Admin nav regrouped, consistent page introductions, line icons, current-page state, stable toast notification, two-pane support, device cards and empty states. Guest and Admin use shared 240ms enter animation and 180ms button transitions; no animation restart on polling, reduced-motion respected. Chromium tests verify page/current nav and animation. No business logic changes. CI and visual acceptance pending.

@@ -64,6 +64,8 @@ with tempfile.TemporaryDirectory() as root:
             for tab in ADMIN_TABS:
                 admin.locator(f"aside [data-tab={tab}]").click()
                 expect(admin.locator(f"#{tab}")).to_be_visible()
+                expect(admin.locator(f"aside [data-tab={tab}]")).to_have_attribute("aria-current","page")
+                assert admin.locator(f"#{tab}").evaluate("(el)=>getComputedStyle(el).animationName")== "enterView"
                 layout(admin,"admin-"+tab,SIZES)
             admin.locator("aside [data-tab=designer]").click()
             admin.locator("#title").fill("Studio UI test")
@@ -138,6 +140,7 @@ with tempfile.TemporaryDirectory() as root:
             layout(guest,"guest-capture",[(1024,768)])
             expect(guest.locator("#studio")).to_be_visible(timeout=30000)
             expect(guest.locator("#studioTabs")).to_be_visible()
+            assert guest.locator("#studio").evaluate("(el)=>getComputedStyle(el).animationName")=="enterView"
             layout(guest,"guest-studio",[(1280,800),(1024,768),(800,600),(390,844)])
             assert guest.locator("#studioTabs button").first.evaluate("(el)=>el.getBoundingClientRect().height>=48")
             assert guest.locator(".designPaper").evaluate("(el)=>{const r=el.getBoundingClientRect();return Math.abs(r.width/r.height-2/3)<0.05}")

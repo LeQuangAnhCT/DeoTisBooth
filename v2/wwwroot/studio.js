@@ -22,7 +22,7 @@ function renderStudio(s){if(studioSession!==s.active.id){resetStudio();studioSes
  $('studioRights').textContent=ds.length+' / '+s.active.maxDesigns+' mẫu · '+s.active.includedPrints+' bản in';
  drawStudio(s)
 }
-function drawStudio(s){const d=s.designs.find(x=>x.id===editing);if(!d)return;const v=getDraft(d);$('studioTabs').replaceChildren(...tabs.map(([id,label])=>{const b=button(label,()=>{activeTab=id;drawStudio(s)},id===activeTab?'active':'');b.setAttribute('aria-pressed',String(id===activeTab));return b}));drawPreview(s,d,v);drawPanel(s,d,v)}
+function drawStudio(s){const d=s.designs.find(x=>x.id===editing);if(!d)return;const v=getDraft(d);$('studioTabs').replaceChildren(...tabs.map(([id,label])=>{const b=button(label,()=>{if(activeTab!==id){activeTab=id;drawStudio(s);const p=$('studioPanel');p.classList.remove('enter');void p.offsetWidth;p.classList.add('enter')}},id===activeTab?'active':'');b.setAttribute('aria-pressed',String(id===activeTab));return b}));drawPreview(s,d,v);drawPanel(s,d,v)}
 function drawPreview(s,d,v){const art=node('div',undefined,'designPaper frame-'+v.frame);
  for(let i=0;i<v.slots.length;i++){const im=picture(studioUrl('/api/client/photo/photo-'+v.slots[i]+'.jpg',s),'Ô '+(i+1));im.className='filter-'+v.filters[i];art.append(im)}
  art.append(node('small','DEOTISBOOTH / DEMO'));$('liveDesignPreview').replaceChildren(art);

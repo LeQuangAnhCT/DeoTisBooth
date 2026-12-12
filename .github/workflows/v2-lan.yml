@@ -33,7 +33,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: DeoTisBooth-UI-Preview12
+          name: DeoTisBooth-UI-Preview13
           path: out/ui-screenshots/
           if-no-files-found: ignore
       - name: Publish both desktop apps
@@ -55,9 +55,9 @@ jobs:
           }
       - uses: actions/upload-artifact@v4
         with:
-          name: DeoTisBooth-Master-Desktop-Preview12
+          name: DeoTisBooth-Master-Desktop-Preview13
           path: out/gui-master/
       - uses: actions/upload-artifact@v4
         with:
-          name: DeoTisBooth-Client-Desktop-Preview12
+          name: DeoTisBooth-Client-Desktop-Preview13
           path: out/gui-client/

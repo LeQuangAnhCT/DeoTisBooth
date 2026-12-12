@@ -1,10 +1,12 @@
 /* Master / Admin: stable navigation, consistent surface hierarchy. */
 .admin { background: var(--canvas); }
 .admin > header { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); min-height: var(--header-height); padding: 12px 24px; border-bottom: 1px solid var(--line); background: var(--white); }
-.admin > header b { color: var(--gold-ink); font: 26px/1.2 var(--font-display); }
+.adminBrand { display: grid; gap: 3px; }
+.admin > header b { color: var(--ink); font: 26px/1.1 var(--font-display); letter-spacing: -.03em; }
+.adminBrand span { letter-spacing: 1.2px; font-weight: 600; }
 .admin > header span { color: var(--muted); font-size: var(--text-xs); }
 .admin #masterHealth { margin-left: auto; }
-.admin #msg { position: sticky; top: var(--header-height); z-index: 4; margin: 0; border-radius: 0; }
+.admin #msg { position: fixed; bottom: 18px; right: 18px; z-index: 8; width: max-content; max-width: min(420px,calc(100% - 36px)); margin: 0; box-shadow: var(--shadow-md); pointer-events: none; }
 .admin #login { width: min(460px,calc(100% - 32px)); margin: clamp(24px,8vh,80px) auto; padding: var(--space-8); box-shadow: var(--shadow-md); }
 .admin #login h1 { color: var(--gold-ink); }
 .admin #login button { width: 100%; }
@@ -12,15 +14,24 @@
 .adminShell aside { position: sticky; top: var(--header-height); align-self: start; height: calc(100dvh - var(--header-height)); overflow-y: auto; border-right: 1px solid var(--line); padding: var(--space-6) var(--space-3); background: var(--white); display: flex; flex-direction: column; gap: var(--space-3); }
 .adminShell aside small { color: var(--muted); letter-spacing: 1.5px; font-size: 10px; font-weight: 600; padding: 0 var(--space-2); }
 .adminShell aside nav { display: grid; gap: var(--space-1); }
-.adminShell aside button { justify-content: flex-start; width: 100%; border-color: transparent; text-align: left; padding: 10px 12px; }
+.adminShell aside nav small { margin: var(--space-4) 0 var(--space-1); }
+.adminShell aside nav small:first-child { margin-top: 0; }
+.adminShell aside .sidebarFoot { margin-top: auto; padding-top: var(--space-5); border-top: 1px solid var(--line); }
+.navIcon { width: 19px; height: 19px; flex: 0 0 19px; }
+.admin #supportCount:empty { display: none; }
+.adminShell aside button { justify-content: flex-start; width: 100%; border-color: transparent; text-align: left; padding: 10px 12px; font-weight: 500; background: transparent; }
+.adminShell aside button:not(.selected):hover { background: var(--ivory); border-color: transparent; }
+.adminShell aside button span { min-width: 0; overflow-wrap: anywhere; }
 .adminShell aside button.selected { color: var(--gold-ink); background: var(--accent-soft); border-color: var(--line); font-weight: 600; box-shadow: inset 3px 0 var(--gold); }
 .admin .work { padding: clamp(16px,2.5vw,32px); min-width: 0; }
-.admin .tab { max-width: 1480px; margin-inline: auto; }
+.admin .tab { max-width: 1200px; margin-inline: auto; }
+.admin .tab > .muted { margin-bottom: var(--space-6); }
+.admin .tab > h1 { color: var(--ink); }
 .admin .tab > h1 { margin-top: var(--space-2); }
 .admin .work section { box-shadow: var(--shadow-sm); }
 .admin .work .preview { height: 190px; }
 .admin .metrics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: var(--space-3); margin: var(--space-6) 0 var(--space-4); }
-.admin .metrics section { margin: 0; }
+.admin .metrics section { margin: 0; border-top: 3px solid var(--gold); padding: var(--space-5); }
 .admin .metrics small { display: block; }
 .admin .metrics strong { display: block; color: var(--gold-ink); font-size: clamp(24px,3vw,36px); font-weight: 600; font-variant-numeric: tabular-nums; margin-top: var(--space-2); line-height: 1.2; }
 .admin #overviewRooms > p { border-bottom: 1px solid var(--line); padding: 12px 0; }
@@ -45,8 +56,13 @@
 .admin .orderCard { padding: var(--space-4); border-radius: var(--radius-sm); box-shadow: none; }
 .admin .orderCard strong { font-variant-numeric: tabular-nums; color: var(--gold-ink); }
 .admin .orderCard small { overflow-wrap: anywhere; }
-.admin #ticketList { margin-bottom: var(--space-4); }
-.admin #ticketChat { margin-top: var(--space-4); }
+.admin .supportLayout { display: grid; grid-template-columns: minmax(150px,.7fr) minmax(0,1.3fr); gap: var(--space-4); }
+.admin #ticketList { border-right: 1px solid var(--line); padding-right: var(--space-3); }
+.admin #ticketList button { justify-content: flex-start; text-align: left; }
+.admin #ticketChat { max-height: 45vh; overflow: auto; }
+.admin .supportThread { min-width: 0; }
+.admin #deviceRooms { --tile-min: 210px; }
+.admin #deviceRooms .pill { align-self: flex-start; }
 @media(max-width: 960px) {
   :root { --sidebar-width: 176px; }
   .adminShell aside { padding: var(--space-3) var(--space-2); }
@@ -56,11 +72,14 @@
 }
 @media(max-width: 720px) {
   .admin > header { position: static; padding: var(--space-3); }
-  .admin #msg { position: static; }
+  .admin #msg { bottom: 10px; right: 10px; }
   .adminShell { display: block; }
   .adminShell aside { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
   .adminShell aside nav { grid-template-columns: repeat(3,minmax(0,1fr)); }
   .adminShell aside small { display: none; }
   .adminShell aside button { font-size: var(--text-xs); padding: 8px; }
+  .navIcon { width: 15px; height: 15px; flex-basis: 15px; }
+  .admin .supportLayout { grid-template-columns: minmax(0,1fr); }
+  .admin #ticketList { border-right: 0; border-bottom: 1px solid var(--line); padding: 0 0 var(--space-3); }
   .admin .metrics { grid-template-columns: repeat(auto-fit,minmax(min(140px,100%),1fr)); }
 }
