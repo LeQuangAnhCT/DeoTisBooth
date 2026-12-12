@@ -148,12 +148,23 @@ with tempfile.TemporaryDirectory() as root:
             assert guest.locator("#captureShare").evaluate("(el)=>{const a=el.getBoundingClientRect(),b=el.parentElement.getBoundingClientRect();return a.right<=b.right&&a.bottom<=b.bottom&&b.right-a.right<20&&b.bottom-a.bottom<20}")
             share_url=guest.locator("#captureShare a").get_attribute("href")
             layout(guest,"guest-photo-review",[(1024,768)])
-            gallery=guest.context.new_page()
-            gallery.set_viewport_size({"width":390,"height":844})
-            gallery.goto(share_url)
-            expect(gallery.get_by_role("link",name="Lưu ảnh",exact=True).first).to_be_visible()
-            layout(gallery,"guest-phone-gallery",[(390,844)])
-            gallery.close()
+            # A phone is a separate browser context, without kiosk cookies.
+            # browser.new_page() creates a single-page owned context, which
+            # cannot create another page via guest.context.new_page().
+            phone_context=browser.new_context(viewport={"width":390,"height":844},is_mobile=True,has_touch=True)
+            try:
+                gallery=phone_context.new_page()
+                gallery.on("pageerror",lambda e:errors.append(str(e)))
+                response=gallery.goto(share_url)
+                assert response is not None and response.ok, "Gallery navigation failed"
+                expect(gallery.get_by_role("link",name="Lưu ảnh",exact=True).first).to_be_visible()
+                photo=gallery.locator("article img").first
+                expect(photo).to_be_visible()
+                expect(photo).to_have_js_property("complete",True)
+                assert photo.evaluate("(el)=>el.naturalWidth>0"), "Gallery image failed to load"
+                layout(gallery,"guest-phone-gallery",[(390,844)])
+            finally:
+                phone_context.close()
             expect(guest.locator("#studio")).to_be_visible(timeout=45000)
             expect(guest.locator("#studioTabs")).to_be_visible()
             expect(guest.locator("#liveDesignPreview .shareBadge img")).to_be_visible()
@@ -195,7 +206,7 @@ with tempfile.TemporaryDirectory() as root:
             layout(guest,"guest-maintenance",GUEST_SIZES)
             guest.emulate_media(reduced_motion="reduce")
             assert guest.locator("#guestHelp").evaluate("(el)=>parseFloat(getComputedStyle(el).transitionDuration)<=0.001")
-            required={"admin-login","admin-dialog","admin-support-chat","admin-payments-populated",*("admin-"+x for x in ADMIN_TABS),"guest-pair-secure","guest-pair-legacy","guest-welcome","guest-support","guest-support-chat","guest-packages","guest-payment","guest-frame","guest-capture","guest-studio","guest-dialog","guest-delivery","guest-maintenance",*("studio-"+str(x) for x in range(1,7))}
+            required={"admin-login","admin-dialog","admin-support-chat","admin-payments-populated",*("admin-"+x for x in ADMIN_TABS),"guest-pair-secure","guest-pair-legacy","guest-welcome","guest-support","guest-support-chat","guest-packages","guest-payment","guest-frame","guest-capture","guest-photo-review","guest-phone-gallery","guest-studio","guest-dialog","guest-delivery","guest-maintenance",*("studio-"+str(x) for x in range(1,7))}
             assert required<=coverage,required-coverage
             (screenshots/"coverage.txt").write_text(f"PASS: {len(coverage)} states, {layout_count} viewport checks\n"+"\n".join(sorted(coverage)),encoding="utf-8")
             print(f"PASS CSS browser: {len(coverage)} states / {layout_count} layouts")
