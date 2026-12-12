@@ -97,6 +97,12 @@ public sealed class MasterData {
  public List<DiscountRule> Discounts {get;set;}=[];
  public int BusinessRevision {get;set;}
  public List<SessionMedia> Media {get;set;}=[];
+ public AlertSettings Alerts {get;set;}=new();
+ public DateTimeOffset? AlertSince {get;set;}
+ public List<string> SentAlerts {get;set;}=[];
+ public DateTimeOffset? LastAlertSent {get;set;}
+ public string AlertStatus {get;set;}="NotConfigured";
+ public ReleaseCheck? Release {get;set;}
  public List<SupportTicket> SupportTickets {get;set;}=[];
 }
 public sealed class ClientData {

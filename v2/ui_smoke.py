@@ -42,7 +42,7 @@ with tempfile.TemporaryDirectory() as root:
     def launch(role,port):
         exe=Path("out")/role/("DeoTisBooth-"+role.capitalize()+".exe")
         env=dict(os.environ,DEOTIS_MODE=role,DEOTIS_PORT=str(port),
-                 DEOTIS_TLS_PORT="5543",DEOTIS_DATA=str(Path(root)/role),DEOTIS_NO_BROWSER="1",DEOTIS_SHARE_HOST="127.0.0.1")
+                 DEOTIS_TLS_PORT="5543",DEOTIS_DATA=str(Path(root)/role),DEOTIS_NO_BROWSER="1",DEOTIS_SHARE_HOST="127.0.0.1",DEOTIS_TELEGRAM_BOT_TOKEN="",DEOTIS_TELEGRAM_CHAT_ID="")
         processes.append(subprocess.Popen([str(exe.resolve())],env=env))
     try:
         launch("master",5180);launch("client",5181)

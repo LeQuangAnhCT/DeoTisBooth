@@ -83,9 +83,25 @@ if(!clientMode){
  });
  app.MapPost("/api/auth/logout",(HttpContext c)=>{if(c.Request.Cookies.TryGetValue("dt_admin",out var token))sessions.TryRemove(token,out _);c.Response.Cookies.Delete("dt_admin");return Results.Ok();});
  app.MapGet("/api/admin/events",(HttpContext c)=>ChangePulse.Stream(c,masterEvents,()=>Admin(c)?store.Read(ChangePulse.AdminKey):null));
- app.MapGet("/api/admin/state",(HttpContext c)=>!Admin(c)?Denied():Results.Ok(store.Read(d=>new{rooms=d.Rooms.Select(r=>new{r.Id,r.Name,r.Enabled,r.SecureOnly,Key=r.SecureOnly?"":r.Key,r.State,r.Accepting,r.ActiveOrderId,r.Captured,online=r.Enabled&&Rules.Online(r),r.AppliedVersion,r.Theme,r.Overrides}),globalTheme=d.GlobalTheme,orders=d.Orders.OrderByDescending(o=>o.Created).Take(100),reports=Operations.Report(d),businessRevision=d.BusinessRevision,discounts=d.Discounts,studioOptions=MasterModules.Options(d.GlobalTheme??new()),gallery=MasterModules.Gallery(d),notifications=Operations.Notices(d),paymentEvents=d.PaymentEvents.TakeLast(100).Reverse(),tls=new{port=tlsPort,fingerprint,legacyLan},total=d.Orders.Count(o=>o.State=="Completed")})));
+ app.MapGet("/api/admin/state",(HttpContext c)=>!Admin(c)?Denied():Results.Ok(store.Read(d=>new{rooms=d.Rooms.Select(r=>new{r.Id,r.Name,r.Enabled,r.SecureOnly,Key=r.SecureOnly?"":r.Key,r.State,r.Accepting,r.ActiveOrderId,r.Captured,online=r.Enabled&&Rules.Online(r),r.AppliedVersion,r.Theme,r.Overrides}),globalTheme=d.GlobalTheme,orders=d.Orders.OrderByDescending(o=>o.Created).Take(100),reports=Operations.Report(d),businessRevision=d.BusinessRevision,telegram=ExternalServices.TelegramStatus(d),release=d.Release,discounts=d.Discounts,studioOptions=MasterModules.Options(d.GlobalTheme??new()),gallery=MasterModules.Gallery(d),notifications=Operations.Notices(d),paymentEvents=d.PaymentEvents.TakeLast(100).Reverse(),tls=new{port=tlsPort,fingerprint,legacyLan},total=d.Orders.Count(o=>o.State=="Completed")})));
  app.MapGet("/api/admin/reports",(HttpContext c)=>!Admin(c)?Denied():Results.Ok(store.Read(Operations.Report)));
  app.MapGet("/api/admin/notifications",(HttpContext c)=>!Admin(c)?Denied():Results.Ok(store.Read(Operations.Notices)));
+ app.MapGet("/api/admin/telegram",(HttpContext c)=>!Admin(c)?Denied():Results.Ok(store.Read(ExternalServices.TelegramStatus)));
+ app.MapPost("/api/admin/telegram",(AlertSettings x,HttpContext c)=>{
+  if(!Admin(c))return Denied();if(x.Enabled&&!ExternalServices.TelegramConfigured)return Results.Conflict(new{error="Telegram credentials not configured"});
+  return store.Write<IResult>(d=>{if(x.Enabled&&!d.Alerts.Enabled){d.AlertSince=DateTimeOffset.UtcNow;d.AlertStatus="Ready";}d.Alerts=x;d.BusinessRevision++;return Results.Ok(ExternalServices.TelegramStatus(d));});
+ });
+ app.MapPost("/api/admin/telegram/test",async(HttpContext c)=>{
+  if(!Admin(c))return Denied();if(!ExternalServices.TelegramConfigured)return Results.Conflict(new{error="Telegram credentials not configured"});
+  bool sent=await ExternalServices.SendTelegram("Thông báo kiểm tra kết nối.",c.RequestAborted);
+  return sent?Results.Ok(new{sent=true}):Results.StatusCode(503);
+ });
+ app.MapGet("/api/admin/updates",(HttpContext c)=>!Admin(c)?Denied():Results.Ok(store.Read(d=>new{release=d.Release,autoInstall=false,reason="Signed installer and rollback not configured"})));
+ app.MapPost("/api/admin/updates/check",async(HttpContext c)=>{
+  if(!Admin(c))return Denied();
+  var check=await ExternalServices.CheckRelease(c.RequestAborted);
+  return store.Write<IResult>(d=>{d.Release=check;d.BusinessRevision++;return Results.Ok(check);});
+ });
  app.MapGet("/api/admin/vouchers",(HttpContext c)=>!Admin(c)?Denied():Results.Ok(store.Read(d=>d.Discounts.Where(x=>x.Kind=="voucher").ToArray())));
  app.MapGet("/api/admin/promotions",(HttpContext c)=>!Admin(c)?Denied():Results.Ok(store.Read(d=>d.Discounts.Where(x=>x.Kind=="promotion").ToArray())));
  app.MapPost("/api/admin/discounts",(DiscountRule x,HttpContext c)=>{
@@ -232,6 +248,21 @@ if(!clientMode){
   var room=c.Request.Headers["X-Room"].ToString();var key=c.Request.Headers["X-Device-Key"].ToString();return d.Rooms.Find(r=>r.Enabled&&(!r.SecureOnly||c.Request.IsHttps)&&r.Id==room&&Rules.Same(r.Key,key));
  }
  app.MapGet("/api/device/events",(HttpContext c)=>ChangePulse.Stream(c,masterEvents,()=>store.Read(d=>Authenticate(d,c) is {} r?ChangePulse.DeviceKey(d,r):null)));
+ // Optional outbound alerts: no guest images, chat content, or routine revenue.
+ _=Task.Run(async()=>{
+  var ct=app.Lifetime.ApplicationStopping;
+  while(!ct.IsCancellationRequested){
+   try{
+    var observed=masterEvents.Version;
+    var next=ExternalServices.TelegramConfigured?store.Read(d=>ExternalServices.Candidates(d).Where(e=>!d.SentAlerts.Contains(e.Id)).OrderBy(e=>e.At).FirstOrDefault()):null;
+    if(next!=null){
+     bool ok=await ExternalServices.SendTelegram(next.Text,ct);
+     store.Write(d=>{d.AlertStatus=ok?"Sent":"Retry";if(ok){d.LastAlertSent=DateTimeOffset.UtcNow;if(!d.SentAlerts.Contains(next.Id))d.SentAlerts.Add(next.Id);}return true;});
+     await Task.Delay(ok?1500:30000,ct);
+    }else{try{await masterEvents.Wait(observed,ct);}catch(TimeoutException){}}
+   }catch(OperationCanceledException)when(ct.IsCancellationRequested){break;}catch{await Task.Delay(30000,ct);}
+  }
+ });
  // Expire orders/support even when nobody has a dashboard open.
  _=Task.Run(async()=>{
   var ct=app.Lifetime.ApplicationStopping;

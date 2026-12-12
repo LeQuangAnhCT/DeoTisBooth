@@ -30,7 +30,7 @@ with tempfile.TemporaryDirectory() as tmp:
     def launch(name,port):
         role='master' if name=='master' else 'client'
         exe=Path('out')/role/('DeoTisBooth-'+role.capitalize()+'.exe')
-        env=dict(os.environ,DEOTIS_MODE=role,DEOTIS_PORT=str(port),DEOTIS_DATA=str(Path(tmp)/name),DEOTIS_NO_BROWSER='1',DEOTIS_SHARE_HOST='127.0.0.1')
+        env=dict(os.environ,DEOTIS_MODE=role,DEOTIS_PORT=str(port),DEOTIS_DATA=str(Path(tmp)/name),DEOTIS_NO_BROWSER='1',DEOTIS_SHARE_HOST='127.0.0.1',DEOTIS_TELEGRAM_BOT_TOKEN='',DEOTIS_TELEGRAM_CHAT_ID='')
         p=subprocess.Popen([str(exe.resolve())],env=env)
         ps.append(p)
         return p
@@ -55,11 +55,15 @@ with tempfile.TemporaryDirectory() as tmp:
         request(5080,'/api/admin/state',expected=403)
         request(5080,'/api/admin/events',expected=403)
         request(5080,'/api/admin/reports',expected=403)
-        for route in ['vouchers','promotions','studio','gallery','reports/export']:request(5080,'/api/admin/'+route,expected=403)
+        for route in ['vouchers','promotions','studio','gallery','reports/export','telegram','updates']:request(5080,'/api/admin/'+route,expected=403)
         request(5080,'/api/admin/notifications',expected=403)
         request(5080,'/api/device/events',expected=403)
         admin=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
         request(5080,'/api/auth/login',{'password':'test-only-passphrase'},admin)
+        assert not request(5080,'/api/admin/telegram',client=admin)['configured']
+        assert not request(5080,'/api/admin/updates',client=admin)['autoInstall']
+        request(5080,'/api/admin/telegram/test',{},admin,expected=409)
+        request(5080,'/api/admin/telegram',{'enabled':True},admin,expected=409)
         rooms=request(5080,'/api/admin/state',client=admin)['rooms']
         assert rooms[0]['name']=='Imported room'
         assert legacy.read_bytes()==original
