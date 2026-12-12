@@ -44,3 +44,6 @@ Admin nav regrouped, consistent page introductions, line icons, current-page sta
 
 ## Preview 14 — capture phases and LAN photo QR
 Prepare 5s per batch, countdown 5s per photo, show captured photo and next-shot message 5s including after final. Each duration and immediate QR configurable globally/per room, 1–30s. Existing default 3s migrates to 5s; other values retained and existing orders do not gain original-photo access. Active phase persisted; restart begins safe prep. QR overlay in lower right of captured preview, Studio preview and delivery. Immediate QR grants captured originals only when setting enabled; final QR grants selected designs, not unselected. Token archived on Client for later access. LAN HTTP demo only: same private network, firewall reachability, no public Internet, no embedded print QR, no stable cloud URL. Other Client APIs remain localhost-only. DEOTIS_SHARE_HOST optional IPv4 override. CI pending.
+
+### Preview 14 visual review follow-up
+Reviewed Preview 12 Chromium screenshot contact sheet. Prioritized room status above setup, compacted package grid, added representative Guest Designer preview, better empty states and chat roles, reduced persistent notice clutter. Fixed duplicate `.admin .tab > h1` rule detected by static CI. Actual updated screenshots require review after CI. QR corner and mobile gallery checks added.

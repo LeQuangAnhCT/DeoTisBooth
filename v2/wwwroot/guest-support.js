@@ -9,7 +9,7 @@ function drawSupport(){
  const t=guestTicket;show('supportReasons',!t||t.state!=='Open');show('guestReply',!!t&&t.state==='Open');
  $('supportStatus').textContent=t?(t.state==='Open'?'Đã kết nối hỗ trợ với Master':'Yêu cầu đã đóng'):'Chọn nội dung cần trợ giúp';
  const key=t?t.id+':'+t.updated+':'+t.state:'none';if(key===helpKey)return;helpKey=key;
- $('guestChat').replaceChildren(...(t?.messages||[]).map(m=>{const p=document.createElement('p');p.className='chatBubble';p.textContent=(m.sender==='Admin'?'Admin':'Bạn')+': '+m.text;return p}));
+ $('guestChat').replaceChildren(...(t?.messages||[]).map(m=>{const p=document.createElement('p');p.className='chatBubble';p.dataset.sender=m.sender==='Admin'?'admin':'guest';p.textContent=(m.sender==='Admin'?'Admin':'Bạn')+': '+m.text;return p}));
 }
 async function pollGuestSupport(){
  if(!helpOpen||helpPoll||helpBusy)return;helpPoll=true;const ctx=helpContext;

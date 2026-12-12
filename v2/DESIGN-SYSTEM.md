@@ -13,3 +13,6 @@ CI publishes screenshots from demo data and checks multiple viewports, token pre
 
 ## Preview 12 reuse contract
 Shared `.surface`, `.autoGrid`, `.stack`, `.row`, `.compact`, `.pill`, `.notice`, `.formNarrow` and `.eyebrow` primitives. Use role-level control tokens for all controls including Guest dialogs. No static JS inline CSS; only actual configured background image/color. Run css_smoke.py with tinycss2 and cssselect2, and full Chromium ui_smoke.py. Preserve all UI IDs and business logic.
+
+## Shared motion (Preview 14)
+Use enterView (240ms) for page/stage enter and 180ms control color/transform transitions. Press scale .975. Keep state changes separate from polling; never apply animation to every heartbeat. Use shared surface/grid/stack/row/pill for all new layouts. QR badges attach to photo preview containers only; original JPEG remains untouched.

@@ -52,6 +52,6 @@
   .guest #studioTabs button { padding: 6px; font-size: var(--text-xs); }
 }
 
-.designPaper .shareBadge,.studioCard .shareBadge { width: clamp(54px,30%,90px); }
+.designPaper .shareBadge,.studioCard .shareBadge { width: clamp(72px,36%,110px); }
 .studioCard .photoStage { width: min(100%,240px); margin-inline: auto; }
 .studioCard .photoStage > img { display: block; max-height: none; aspect-ratio: 2/3; }

@@ -66,6 +66,7 @@ with tempfile.TemporaryDirectory() as root:
                 expect(admin.locator(f"#{tab}")).to_be_visible()
                 expect(admin.locator(f"aside [data-tab={tab}]")).to_have_attribute("aria-current","page")
                 assert admin.locator(f"#{tab}").evaluate("(el)=>getComputedStyle(el).animationName")== "enterView"
+                assert admin.locator("aside [aria-current=page]").count()==1
                 layout(admin,"admin-"+tab,SIZES)
             admin.locator("aside [data-tab=designer]").click()
             admin.locator("#title").fill("Studio UI test")
@@ -144,6 +145,13 @@ with tempfile.TemporaryDirectory() as root:
             layout(guest,"guest-capture",[(1024,768)])
             expect(guest.locator("#lastShot")).to_be_visible(timeout=20000)
             expect(guest.locator("#captureShare a img")).to_be_visible()
+            assert guest.locator("#captureShare").evaluate("(el)=>{const a=el.getBoundingClientRect(),b=el.parentElement.getBoundingClientRect();return a.right<=b.right&&a.bottom<=b.bottom&&b.right-a.right<20&&b.bottom-a.bottom<20}")
+            share_url=guest.locator("#captureShare a").get_attribute("href")
+            gallery=guest.context.new_page(viewport={"width":390,"height":844})
+            gallery.goto(share_url)
+            expect(gallery.get_by_role("link",name="Lưu ảnh",exact=True).first).to_be_visible()
+            layout(gallery,"guest-phone-gallery",[(390,844)])
+            gallery.close()
             layout(guest,"guest-photo-review",[(1024,768)])
             expect(guest.locator("#studio")).to_be_visible(timeout=45000)
             expect(guest.locator("#studioTabs")).to_be_visible()
