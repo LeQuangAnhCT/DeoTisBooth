@@ -115,6 +115,28 @@ with tempfile.TemporaryDirectory() as root:
             assert not idle_gets, f"Unexpected idle polling: {idle_gets}"
             admin.remove_listener("request",count_idle);guest.remove_listener("request",count_idle)
             print("PASS realtime: browser SSE connected, no idle state polling")
+            # A second authenticated Admin tab must receive config changes without
+            # losing an unsaved field on the original tab.
+            peer_context=browser.new_context(viewport={"width":1280,"height":800})
+            try:
+                peer_page=peer_context.new_page()
+                peer_page.goto("http://127.0.0.1:5180/admin.html")
+                peer_page.locator("#password").fill("ui-test-passphrase")
+                peer_page.locator("#loginForm button").click()
+                expect(peer_page.locator("body")).to_have_attribute("data-realtime","connected")
+                admin.locator("aside [data-tab=designer]").click()
+                peer_page.locator("aside [data-tab=designer]").click()
+                peer_page.locator("#title").fill("Unsaved peer title")
+                admin.locator("#title").fill("Live title from Master")
+                admin.locator("#publish button.primary").click()
+                expect(guest.locator("#title")).to_have_text("Live title from Master",timeout=10000)
+                expect(peer_page.locator("#title")).to_have_value("Unsaved peer title")
+                peer_page.locator("#reloadTheme").click()
+                peer_page.locator("#appDialog [data-yes]").click()
+                expect(peer_page.locator("#title")).to_have_value("Live title from Master")
+                print("PASS realtime: live theme propagation and unsaved draft guard")
+            finally:
+                peer_context.close()
             layout(guest,"guest-welcome",GUEST_SIZES)
             guest.locator("#guestHelp").click()
             expect(guest.locator("#guestSupport")).to_be_visible()

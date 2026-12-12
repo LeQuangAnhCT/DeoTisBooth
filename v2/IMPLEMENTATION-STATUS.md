@@ -52,3 +52,5 @@ Follow-up: fixed Playwright gallery context page creation, added non-loopback-Ho
 
 ## Preview 15 — realtime SSE
 Implemented authenticated post-commit invalidation streams for Admin and device, local Client event stream, room-scoped device projection, event-triggered order/config reconciliation, connection recovery and phone gallery live update. Browser uses shared EventSource with 5s disconnected fallback, no fixed state polling when connected. Device heartbeat remains for liveness, capture timer independent. SQLite skips unchanged state writes. SSE chosen over SignalR for dependency-free offline WebView2. CI pending; actual camera/printer, payOS live, cloud and physical LAN testing still outstanding.
+
+Preview 15 follow-up: Admin reloads changed server configuration only when its corresponding form is clean; unsaved theme/catalog edits are preserved. Added authenticated SSE and unauthorized LAN stream checks, plus independent Admin browser draft protection regression. CI pending.

@@ -10,6 +10,13 @@ def request(port,path,data=None,client=None,expected=200):
             raw=r.read();return json.loads(raw) if raw else None
     except urllib.error.HTTPError as e:
         assert e.code==expected,(path,e.code,expected,e.read());return None
+def sse_event(response):
+    deadline=time.monotonic()+8
+    while time.monotonic()<deadline:
+        line=response.readline()
+        if not line:raise AssertionError('SSE closed before event')
+        if line.strip()==b'data: changed':return
+    raise AssertionError('SSE event not delivered')
 def wait(fn):
     end=time.monotonic()+35
     while time.monotonic()<end:
@@ -46,6 +53,8 @@ with tempfile.TemporaryDirectory() as tmp:
         wait(lambda:request(5080,'/api/auth/status') is not None)
         for p in [5081,5082]:wait(lambda p=p:request(p,'/api/client/state') is not None)
         request(5080,'/api/admin/state',expected=403)
+        request(5080,'/api/admin/events',expected=403)
+        request(5080,'/api/device/events',expected=403)
         admin=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
         request(5080,'/api/auth/login',{'password':'test-only-passphrase'},admin)
         rooms=request(5080,'/api/admin/state',client=admin)['rooms']
@@ -55,7 +64,14 @@ with tempfile.TemporaryDirectory() as tmp:
         for i,r in enumerate(rooms):request(5081+i,'/api/client/pair',{'master':'http://127.0.0.1:5080','room':r['id'],'key':r['key']})
         def publish(target,title,price):
             request(5080,'/api/admin/publish',{'target':target,'title':title,'background':'#ffffff','image':'','seconds':2,'prepareSeconds':2,'afterSeconds':3,'shareAfterCapture':True,'shots':1,'price':price},admin)
-        publish('all','Gold trial',50000)
+        event_url='http://127.0.0.1:5080/api/admin/events'
+        device_req=urllib.request.Request('http://127.0.0.1:5080/api/device/events',headers={'X-Room':rooms[0]['id'],'X-Device-Key':rooms[0]['key']})
+        with admin.open(event_url,timeout=8) as admin_stream, urllib.request.urlopen(device_req,timeout=8) as device_stream:
+            assert admin_stream.headers.get_content_type()=='text/event-stream'
+            sse_event(admin_stream);sse_event(device_stream)
+            publish('all','Gold trial',50000)
+            sse_event(admin_stream);sse_event(device_stream)
+        print('PASS realtime: authenticated Admin/device streams and publish invalidation')
         wait(lambda:all(request(p,'/api/client/state')['theme']['version']==2 for p in [5081,5082]))
         request(5081,'/api/client/start',{})
         s=request(5081,'/api/client/state');oid=s['active']['id'];assert s['active']['state']=='Pending'
@@ -96,6 +112,13 @@ with tempfile.TemporaryDirectory() as tmp:
             urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:5081/api/client/state',headers=lanhost))
             raise AssertionError('LAN control endpoint exposed')
         except urllib.error.HTTPError as e:assert e.code==403
+        for forbidden in ['/api/client/events','/share/'+'0'*64+'/events']:
+            try:
+                urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:5081'+forbidden,headers=lanhost),timeout=8)
+                raise AssertionError('Unauthorized stream exposed')
+            except urllib.error.HTTPError as e:assert e.code==403
+        with urllib.request.urlopen(urllib.request.Request(share+'/events',headers=lanhost),timeout=8) as stream:
+            sse_event(stream)
         with urllib.request.urlopen('http://127.0.0.1:5081/api/client/share-qr?order='+oid) as r:assert r.read(4)==b'\x89PNG'
         publish('all','Next version',0)
         wait(lambda:request(5082,'/api/client/state')['theme']['version']==3)
