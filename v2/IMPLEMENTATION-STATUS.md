@@ -32,3 +32,6 @@ Real Guest journey and six-tab Design Studio, draft and checkout guards, mainten
 
 ### Preview 10 pairing UI hotfix
 CI 48640518393 compiled both backends and passed API smoke, but Chromium failed before pairing submission: Demo credential was truncated to six characters and fingerprint stayed visible. Keep 64-character capacity, explicitly validate mode-specific format on submit, synchronize mode on input/change/render, and assert visible mode state and successful pair POST in UI regression. New CI pending.
+
+## UI design-system refactor — Preview 11
+Replaced layered legacy CSS with a single entry point and five owned modules: tokens, shared primitives, Admin, Guest, Studio. Standardized Luxury Light palette, contrast, spacing, control sizes, focus states, reduced-motion support, responsive layouts and preview ratio. Local font stack only; no bundled font files. Existing HTML IDs, JS event contracts, server logic and data schema remain unchanged (version labels only). Chromium regression now checks horizontal overflow, shared token load, touch targets and design aspect ratio; uploads screenshots of sample screens. CI pending; no physical kiosk test.

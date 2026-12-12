@@ -1,0 +1,70 @@
+/* Master / Admin: stable navigation, consistent surface hierarchy. */
+.admin { background: var(--canvas); }
+.admin > header { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); min-height: var(--header-height); padding: 12px 24px; border-bottom: 1px solid var(--line); background: var(--white); }
+.admin > header b { color: var(--gold-ink); font: 26px/1.2 var(--font-display); }
+.admin > header span { color: var(--muted); font-size: var(--text-xs); }
+.admin #masterHealth { margin-left: auto; background: var(--ivory); color: var(--gold-ink); padding: 6px 10px; border-radius: var(--radius-sm); }
+.admin #msg { position: sticky; top: var(--header-height); z-index: 4; margin: 0; padding: var(--space-3) var(--space-6); background: var(--warning-bg); border-bottom: 1px solid var(--warning-line); }
+.admin #login { width: min(460px,calc(100% - 32px)); margin: clamp(24px,8vh,80px) auto; padding: var(--space-8); box-shadow: var(--shadow-md); }
+.admin #login h1 { color: var(--gold-ink); }
+.admin #login button { width: 100%; }
+.adminShell { display: grid; grid-template-columns: var(--sidebar-width) minmax(0,1fr); min-height: calc(100dvh - var(--header-height)); }
+.adminShell aside { position: sticky; top: var(--header-height); align-self: start; height: calc(100dvh - var(--header-height)); overflow-y: auto; border-right: 1px solid var(--line); padding: var(--space-6) var(--space-3); background: var(--white); display: flex; flex-direction: column; gap: var(--space-3); }
+.adminShell aside small { color: var(--muted); letter-spacing: 1.5px; font-size: 10px; font-weight: 600; padding: 0 var(--space-2); }
+.adminShell aside nav { display: grid; gap: var(--space-1); }
+.adminShell aside button { justify-content: flex-start; width: 100%; border-color: transparent; text-align: left; padding: 10px 12px; }
+.adminShell aside button.selected { color: var(--gold-ink); background: var(--accent-soft); border-color: var(--line); font-weight: 600; box-shadow: inset 3px 0 var(--gold); }
+.admin .work { padding: clamp(16px,2.5vw,32px); min-width: 0; }
+.admin .tab { max-width: 1480px; margin-inline: auto; }
+.admin .tab > small { font-size: var(--text-xs); letter-spacing: 1.3px; font-weight: 600; color: var(--gold-ink); }
+.admin .tab > h1 { margin-top: var(--space-2); }
+.admin .work section { box-shadow: var(--shadow-sm); }
+.admin .work .preview { height: 190px; }
+.admin .metrics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: var(--space-3); margin: var(--space-6) 0 var(--space-4); }
+.admin .metrics section { margin: 0; }
+.admin .metrics small { display: block; }
+.admin .metrics strong { display: block; color: var(--gold-ink); font-size: clamp(24px,3vw,36px); font-weight: 600; font-variant-numeric: tabular-nums; margin-top: var(--space-2); line-height: 1.2; }
+.admin #overviewRooms > p { border-bottom: 1px solid var(--line); padding: 12px 0; }
+.admin #roomGrid { grid-template-columns: repeat(auto-fit,minmax(min(280px,100%),1fr)); }
+.admin #roomGrid section { margin: 0; }
+.admin #roomGrid h2 { font-size: 18px; }
+.admin #roomGrid .status { padding: 4px 8px; background: var(--ivory); border-radius: 6px; color: var(--gold-ink); font-size: var(--text-xs); }
+.admin #roomGrid details { border-top: 1px solid var(--line); padding-top: var(--space-3); }
+.admin #roomGrid details p { margin: var(--space-3) 0; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.admin #roomGrid details button,.admin .orderCard button { font-size: var(--text-xs); min-height: 36px; padding: 8px 10px; }
+.admin .fingerprint { font-family: Consolas, monospace; font-size: var(--text-xs); overflow-wrap: anywhere; }
+.admin .designerLayout { display: grid; grid-template-columns: minmax(0,1fr) minmax(240px,1fr); gap: var(--space-6); align-items: start; }
+.admin .designerPreview { min-width: 0; position: sticky; top: calc(var(--header-height) + 16px); }
+.admin .designerPreview .preview { height: clamp(220px,38vh,420px); }
+.admin .designerPreview p { margin-top: var(--space-2); }
+.admin .mockButton { display: inline-block; color: var(--white); background: var(--accent); border-radius: var(--radius-sm); padding: 10px 16px; font-size: var(--text-xs); }
+.admin #overrideFields { background: var(--canvas); padding: var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--line); }
+.admin #overrideChecks label { margin: var(--space-1) 0; }
+.admin #themeDirty { margin-top: var(--space-3); color: var(--gold-ink); font-size: var(--text-sm); }
+.admin #catalogRows > .grid { border: 1px solid var(--line); padding: var(--space-4); border-radius: var(--radius); gap: var(--space-2) var(--space-4); }
+.admin #catalogRows label { margin: 4px 0; }
+.admin #catalogRows button { align-self: end; }
+.admin #orderFilter { max-width: 300px; }
+.admin .orderCard { padding: var(--space-4); border-radius: var(--radius-sm); box-shadow: none; }
+.admin .orderCard strong { font-variant-numeric: tabular-nums; color: var(--gold-ink); }
+.admin .orderCard small { overflow-wrap: anywhere; }
+.admin #ticketList { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-4); }
+.admin #ticketChat { margin-top: var(--space-4); }
+.admin #replyForm label,.admin #backupForm label { max-width: 500px; }
+@media(max-width: 960px) {
+  :root { --sidebar-width: 176px; }
+  .adminShell aside { padding: var(--space-3) var(--space-2); }
+  .admin .designerLayout { grid-template-columns: minmax(0,1fr); }
+  .admin .designerPreview { position: static; }
+  .admin .designerPreview .preview { height: 230px; }
+}
+@media(max-width: 720px) {
+  .admin > header { position: static; padding: var(--space-3); }
+  .admin #msg { position: static; }
+  .adminShell { display: block; }
+  .adminShell aside { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+  .adminShell aside nav { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .adminShell aside small { display: none; }
+  .adminShell aside button { font-size: var(--text-xs); padding: 8px; }
+  .admin .metrics { grid-template-columns: repeat(auto-fit,minmax(min(140px,100%),1fr)); }
+}

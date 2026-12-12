@@ -1,0 +1,45 @@
+/* Offline-first design tokens. Local fonts only; no third-party requests. */
+:root {
+  color-scheme: light;
+  --white: #ffffff;
+  --ink: #171717;
+  --muted: #6c655c;
+  --gold: #b79550;
+  --gold-ink: #79591f;
+  --accent: #8a672c;
+  --accent-hover: #72521d;
+  --accent-soft: #f7f0e2;
+  --ivory: #f5f2eb;
+  --canvas: #fbfaf7;
+  --line: #e5ded2;
+  --line-strong: #c9bda9;
+  --success: #326b49;
+  --danger: #a13e31;
+  --warning-bg: #fff5df;
+  --warning-line: #e1cda6;
+  --font-ui: "Be Vietnam Pro", "Inter", "Segoe UI", Arial, sans-serif;
+  --font-display: Georgia, "Times New Roman", serif;
+  --text-xs: 12px;
+  --text-sm: 14px;
+  --text-md: 15px;
+  --text-lg: 18px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-lg: 18px;
+  --shadow-sm: 0 2px 8px rgb(33 24 7 / 5%);
+  --shadow-md: 0 8px 28px rgb(33 24 7 / 9%);
+  --shadow-dialog: 0 16px 60px rgb(23 23 23 / 22%);
+  --touch: 48px;
+  --admin-control: 40px;
+  --header-height: 72px;
+  --sidebar-width: 216px;
+  --ease: cubic-bezier(.2,.7,.2,1);
+  --motion: 150ms;
+}

@@ -26,6 +26,12 @@ jobs:
           python -m playwright install chromium
       - name: Guest and Master browser journeys
         run: python v2/ui_smoke.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: DeoTisBooth-UI-Preview11
+          path: out/ui-screenshots/
+          if-no-files-found: ignore
       - name: Publish both desktop apps
         shell: pwsh
         run: |
@@ -39,13 +45,15 @@ jobs:
             $file = [IO.File]::ReadAllBytes((Resolve-Path out/gui-$lower/DeoTisBooth-$role.exe).Path)
             $pe = [BitConverter]::ToInt32($file,60)
             if ([BitConverter]::ToUInt16($file,$pe+24+68) -ne 2) { throw "Expected GUI subsystem" }
-            if (!(Test-Path out/gui-$lower/server/wwwroot/admin.html)) { throw "Missing web assets" }
+            foreach ($asset in @("admin.html","guest.html","theme.css","styles/tokens.css","styles/base.css","styles/admin.css","styles/guest.css","styles/studio.css")) {
+              if (!(Test-Path out/gui-$lower/server/wwwroot/$asset)) { throw "Missing web asset $asset" }
+            }
           }
       - uses: actions/upload-artifact@v4
         with:
-          name: DeoTisBooth-Master-Desktop-Preview10
+          name: DeoTisBooth-Master-Desktop-Preview11
           path: out/gui-master/
       - uses: actions/upload-artifact@v4
         with:
-          name: DeoTisBooth-Client-Desktop-Preview10
+          name: DeoTisBooth-Client-Desktop-Preview11
           path: out/gui-client/

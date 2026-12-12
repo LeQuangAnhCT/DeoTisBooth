@@ -15,6 +15,19 @@ def wait_http(url):
         time.sleep(.25)
     raise AssertionError("Backend not ready: "+url)
 
+screenshots=Path("out/ui-screenshots")
+screenshots.mkdir(parents=True,exist_ok=True)
+
+def layout(page, name, sizes):
+    original=page.viewport_size
+    for width,height in sizes:
+        page.set_viewport_size({"width":width,"height":height})
+        page.evaluate("document.fonts.ready")
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth+2"), f"Horizontal overflow: {name} {width}x{height}"
+        assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--gold').trim()")=="#b79550", "Design tokens missing"
+        page.screenshot(path=str(screenshots/f"{name}-{width}x{height}.png"),full_page=True)
+    page.set_viewport_size(original)
+
 with tempfile.TemporaryDirectory() as root:
     processes=[]
     def launch(role,port):
@@ -38,7 +51,9 @@ with tempfile.TemporaryDirectory() as root:
             admin.locator("#password").fill("ui-test-passphrase")
             admin.locator("#loginForm button").click()
             expect(admin.locator("#workspace")).to_be_visible(timeout=20000)
+            layout(admin,"admin-overview",[(1280,800),(1024,768),(800,600),(390,844)])
             admin.locator("aside [data-tab=designer]").click()
+            layout(admin,"admin-designer",[(1280,800),(800,600)])
             admin.locator("#title").fill("Studio UI test")
             admin.wait_for_timeout(3300)
             expect(admin.locator("#title")).to_have_value("Studio UI test")
@@ -66,14 +81,18 @@ with tempfile.TemporaryDirectory() as root:
                 guest.locator("#pairForm button").click()
             assert paired.value.ok, f"Pair request returned {paired.value.status}"
             expect(guest.locator("#begin")).to_be_visible(timeout=20000)
+            layout(guest,"guest-welcome",[(1024,768),(600,800)])
             guest.locator("#begin").click()
             expect(guest.locator("#packages [data-package=basic]")).to_be_visible()
+            layout(guest,"guest-packages",[(1024,768),(800,600),(390,844)])
+            assert guest.locator("#packages [data-package=basic]").evaluate("(el)=>el.getBoundingClientRect().height>=48")
             guest.locator("#packages [data-package=basic]").click()
             guest.locator("#packages [data-package=basic]").evaluate("(el)=>el.dataset.probe='preserve'")
             guest.wait_for_timeout(2300)
             expect(guest.locator("#packages [data-package=basic]")).to_have_attribute("data-probe","preserve")
             guest.locator("#start").click()
             expect(guest.locator("#payment")).to_be_visible()
+            layout(guest,"guest-payment",[(1024,768),(800,600)])
             expect(guest.locator("#capture")).not_to_be_visible()
             admin.locator("aside [data-tab=payments]").click()
             admin.locator("#orders [data-scenario=valid]").click()
@@ -83,6 +102,9 @@ with tempfile.TemporaryDirectory() as root:
             guest.locator("#capture").click()
             expect(guest.locator("#studio")).to_be_visible(timeout=30000)
             expect(guest.locator("#studioTabs")).to_be_visible()
+            layout(guest,"guest-studio",[(1280,800),(1024,768),(800,600),(390,844)])
+            assert guest.locator("#studioTabs button").first.evaluate("(el)=>el.getBoundingClientRect().height>=48")
+            assert guest.locator(".designPaper").evaluate("(el)=>{const r=el.getBoundingClientRect();return Math.abs(r.width/r.height-2/3)<0.05}")
             guest.locator("#studioTabs").get_by_role("button",name="Filter",exact=True).click()
             guest.locator("#studioPanel select").first.select_option("mono")
             expect(guest.locator("#draftStatus")).to_contain_text("chưa lưu")
@@ -99,6 +121,7 @@ with tempfile.TemporaryDirectory() as root:
             guest.locator("#appDialog [data-yes]").click()
             expect(guest.locator("#result")).to_be_visible()
             expect(guest.locator("#deliveryItems a")).to_have_count(1)
+            layout(guest,"guest-delivery",[(1024,768),(800,600)])
             guest.locator("#finish").click()
             guest.locator("#appDialog [data-yes]").click()
             expect(guest.locator("#welcome")).to_be_visible(timeout=20000)
