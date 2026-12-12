@@ -7,7 +7,11 @@ function renderModules(s){
  const lv=JSON.stringify(s.studioOptions);if(!libraryDirty&&lv!==libraryVersion){loadLibrary(s.studioOptions);libraryVersion=lv}
  const key=JSON.stringify([s.discounts,s.gallery]);if(key===modulesSignature)return;modulesSignature=key;
  $('discountList').innerHTML=s.discounts.length?s.discounts.map(r=>'<div class="surface row between"><div><b>'+safe(r.id)+' · '+safe(r.name)+'</b><p class="muted">'+(r.kind==='voucher'?'Voucher':'Tự động')+' · '+(r.mode==='percent'?r.value+'%':money(r.value))+' · '+(r.enabled?'Đang bật':'Đã tắt')+'</p></div><button data-discount="'+safe(r.id)+'">Chỉnh sửa</button></div>').join(''):'<p class="emptyState">Chưa có ưu đãi.</p>';
- $('galleryList').innerHTML=s.gallery.length?s.gallery.map(r=>'<div class="surface row between"><div><b>Phòng '+safe(r.room)+' · '+safe(r.packageId)+'</b><p class="muted">'+safe(r.id)+' · '+safe(opsTime(r.capturedAt||r.completedAt))+'</p></div><span class="pill">'+safe(orderStateLabel(r.state))+' · lưu tại Client</span></div>').join(''):'<p class="emptyState">Chưa có phiên đã chụp.</p>';
+ const opened=new Set([...$('galleryList').querySelectorAll('details[open]')].map(x=>x.dataset.order));
+ $('galleryList').innerHTML=s.gallery.length?s.gallery.map(r=>{
+  const items=r.media?.files||[],uploaded=r.media?.uploaded||[];
+  return '<details class="surface" data-order="'+safe(r.id)+'"'+(opened.has(r.id)?' open':'')+'><summary>Phòng '+safe(r.room)+' · '+safe(r.packageId)+' · '+safe(opsTime(r.capturedAt||r.completedAt))+' · '+(r.storage==='MasterSynced'?'Đã đồng bộ':uploaded.length+'/'+items.length+' file')+'</summary><p class="muted">'+safe(r.id)+'</p><div class="autoGrid">'+items.filter(x=>uploaded.includes(x.key)).map(x=>{const url='/api/admin/gallery/'+encodeURIComponent(r.id)+'/'+encodeURIComponent(x.key);return '<div class="surface stack"><a href="'+url+'" target="_blank" rel="noreferrer"><img loading="lazy" width="120" src="'+url+'" alt="Ảnh đã đồng bộ"></a><small>'+safe(x.key.startsWith('photo-')?'Ảnh gốc '+x.key.slice(6):x.selected?'Mẫu đã chọn in':'Mẫu đã lưu')+'</small><a class="downloadLink" href="'+url+'" download>Lưu ảnh</a></div>'}).join('')+'</div></details>'
+ }).join(''):'<p class="emptyState">Chưa có phiên đã chụp.</p>';
 }
 document.getElementById('discountList').onclick=e=>{const b=e.target.closest('[data-discount]');if(b&&lastState){const r=lastState.discounts.find(r=>r.id===b.dataset.discount);if(r)loadDiscount(r)}};
 document.getElementById('discountClear').onclick=()=>document.getElementById('discountForm').reset();

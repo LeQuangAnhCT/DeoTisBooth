@@ -24,7 +24,7 @@ public static class MasterModules
   if(best==null||Off(best)==0)return new(p.Price,p.Price,"","","");
   return new(p.Price,p.Price-Off(best),best.Id,best.Kind=="voucher"?best.Id:"",best.Name);
  }
- public static object Gallery(MasterData d)=>d.Orders.Where(o=>o.CapturedAt!=null||o.CompletedAt!=null).OrderByDescending(o=>o.Created).Take(500).Select(o=>new{o.Id,o.Room,o.PackageId,o.Created,o.CapturedAt,o.CompletedAt,o.State,plannedPhotos=o.Snapshot.Shots,retakes=o.RetakeCount,storage="ClientLocal"}).ToArray();
+ public static object Gallery(MasterData d)=>d.Orders.Where(o=>o.CapturedAt!=null||o.CompletedAt!=null||o.State=="Completed").OrderByDescending(o=>o.Created).Take(500).Select(o=>new{o.Id,o.Room,o.PackageId,o.Created,o.CapturedAt,o.CompletedAt,o.State,plannedPhotos=o.Snapshot.Shots,retakes=o.RetakeCount,media=d.Media.Find(m=>m.OrderId==o.Id),storage=d.Media.Any(m=>m.OrderId==o.Id&&m.Uploaded.Count==m.Files.Length)?"MasterSynced":"ClientLocal"}).ToArray();
  public static byte[] RevenueCsv(MasterData d)
  {
   var receipts=Operations.Receipts(d);

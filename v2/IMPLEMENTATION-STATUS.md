@@ -62,3 +62,5 @@ Preview 16 follow-up: capture event is queued immediately after the last photo i
 
 ## Preview 17 — discount engine and Master modules
 Added authenticated voucher/promotion, studio settings, gallery metadata, revenue CSV, intake lock routes, and device/client quote. Room-scoped use limits and best discount, quote confirmation, order snapshot. Frame/filter availability enforced by server renderer contract. Optional synthesized capture cues, no music. Master views use existing CSS and SSE state. Existing active order unaffected; no external production adapters or file upload to Master. CI pending.
+
+Preview 17 follow-up: Master Gallery now receives actual JPEG files, not only metadata. Transfer after completed order, private room credentials, per-file hash, atomic writes, independent retry loop, per-session upload progress via SSE. Added integration checks for gallery privacy, best-discount non-stacking, one-use reservation release, intake lock and library sync. CI pending.

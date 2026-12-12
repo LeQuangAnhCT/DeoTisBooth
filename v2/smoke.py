@@ -152,7 +152,12 @@ with tempfile.TemporaryDirectory() as tmp:
         assert all(order[k] for k in ['created','paidAt','capturedAt','completedAt'])
         assert request(5080,'/api/admin/reports',client=admin)['totalRevenue']==50000
         print('PASS operations: verified revenue, deduplicated capture notice and order timestamps')
-        assert any(x['id']==oid for x in request(5080,'/api/admin/gallery',client=admin))
+        wait(lambda:any(x['id']==oid and x['storage']=='MasterSynced' for x in request(5080,'/api/admin/gallery',client=admin)))
+        media=next(x['media'] for x in request(5080,'/api/admin/gallery',client=admin) if x['id']==oid)
+        assert len(media['uploaded'])==2
+        path='/api/admin/gallery/'+oid+'/photo-1'
+        with admin.open('http://127.0.0.1:5080'+path) as image:assert image.read()[:2]==b'\xff\xd8'
+        request(5080,path,expected=403)
         rule={'id':'TEST10','kind':'voucher','name':'Test voucher','mode':'percent','value':10,'enabled':True,'limit':1}
         request(5080,'/api/admin/discounts',rule,admin)
         assert request(5080,'/api/admin/vouchers',client=admin)[0]['id']=='TEST10'
@@ -319,6 +324,26 @@ with tempfile.TemporaryDirectory() as tmp:
         print('PASS: isolated room support chat, duplicate reply, encrypted snapshot and fresh-folder restore')
         events=request(5080,'/api/admin/state',client=admin)['paymentEvents']
         assert sum(e['outcome']=='DemoCashVerified' for e in events)==1
+        # Exercise the actual quote/creation contract with the 45,000 VND studio package.
+        request(5080,'/api/admin/discounts',{'id':'TEST10','kind':'voucher','name':'One use','mode':'percent','value':10,'enabled':True,'limit':1},admin)
+        request(5080,'/api/admin/discounts',{'id':'PROMO20','kind':'promotion','name':'Promo','mode':'percent','value':20,'enabled':True},admin)
+        quote=request(5084,'/api/client/quote',{'packageId':'studio','voucher':'TEST10'})
+        assert quote['price']==36000 and quote['discountId']=='PROMO20'
+        request(5080,'/api/admin/discounts',{'id':'PROMO20','kind':'promotion','name':'Promo','mode':'percent','value':20,'enabled':False},admin)
+        quote=request(5084,'/api/client/quote',{'packageId':'studio','voucher':'TEST10'})
+        assert quote['price']==40500 and quote['voucher']=='TEST10'
+        request(5084,'/api/client/start',{'packageId':'studio','voucher':'TEST10','expectedPrice':40500})
+        assert request(5084,'/api/client/state')['active']['price']==40500
+        request(5082,'/api/client/quote',{'packageId':'studio','voucher':'TEST10'},expected=400)
+        request(5084,'/api/client/cancel',{})
+        assert request(5082,'/api/client/quote',{'packageId':'studio','voucher':'TEST10'})['price']==40500
+        request(5080,'/api/admin/rooms/04/intake',{'accepting':False},admin)
+        wait(lambda:request(5084,'/api/client/state')['theme']['accepting']==False)
+        request(5084,'/api/client/start',{'packageId':'studio'},expected=409)
+        request(5080,'/api/admin/rooms/04/intake',{'accepting':True},admin)
+        request(5080,'/api/admin/studio',{'frames':['noir'],'filters':['original'],'audio':False},admin)
+        wait(lambda:request(5084,'/api/client/state')['theme']['accepting'] and request(5084,'/api/client/state')['frames']==['noir'])
+        print('PASS modules: verified quote, best discount, reservation release, intake lock, studio publish and media sync')
         print('PASS: per-field inheritance, configurable package catalog and idempotent demo cash')
         print('PASS: legacy JSON migration, SQLite integrity and authorized session recovery after restart')
         print('PASS: dynamic third room, inherited default, isolated publish, archive guard and preserved order history')

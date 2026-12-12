@@ -98,6 +98,33 @@ if(!clientMode){
   return store.Write<IResult>(d=>{var g=d.GlobalTheme??new GuestTheme();d.GlobalTheme=g with{StudioOptions=x,Version=g.Version+1};foreach(var r in d.Rooms.Where(r=>r.Enabled))r.Theme=Rules.Resolve(d.GlobalTheme,r.Overrides??new(),r.Theme.Version+1);d.BusinessRevision++;return Results.Ok(true);});
  });
  app.MapGet("/api/admin/gallery",(HttpContext c)=>!Admin(c)?Denied():Results.Ok(store.Read(MasterModules.Gallery)));
+ app.MapGet("/api/admin/gallery/{id}/{key}",(string id,string key,HttpContext c)=>{
+  if(!Admin(c))return Denied();if(!MediaSync.ValidKey(key)||!Guid.TryParse(id,out _))return Results.BadRequest();
+  if(!store.Read(d=>d.Media.Any(m=>m.OrderId==id&&m.Uploaded.Contains(key))))return Results.NotFound();
+  var path=MediaSync.Destination(root,id,key);return File.Exists(path)?Results.File(path,"image/jpeg"):Results.NotFound();
+ });
+ app.MapPost("/api/device/media/{id}",(string id,MediaManifest x,HttpContext c)=>store.Write<IResult>(d=>{
+  var r=Authenticate(d,c);if(r==null)return Denied();var o=d.Orders.Find(o=>o.Id==id&&o.Room==r.Id&&o.State=="Completed");
+  if(o==null)return Results.NotFound();if(!MediaSync.Valid(o,x))return Results.BadRequest();
+  var prior=d.Media.Find(m=>m.OrderId==id);if(prior!=null)return prior.Files.SequenceEqual(x.Files)?Results.Ok(prior):Results.Conflict();
+  var manifest=new SessionMedia{OrderId=id,Files=x.Files};d.Media.Add(manifest);return Results.Ok(manifest);
+ }));
+ app.MapPost("/api/device/media/{id}/{key}",async(string id,string key,HttpContext c)=>{
+  if(!MediaSync.ValidKey(key)||!Guid.TryParse(id,out _))return Results.BadRequest();
+  var allowed=store.Read(d=>{var r=Authenticate(d,c);var o=r==null?null:d.Orders.Find(o=>o.Id==id&&o.Room==r.Id&&o.State=="Completed");return o==null?null:d.Media.Find(m=>m.OrderId==id)?.Files.FirstOrDefault(f=>f.Key==key);});
+  if(allowed==null)return Denied();
+  if(c.Request.ContentLength!=allowed.Bytes||allowed.Bytes>MediaSync.MaxBytes||c.Request.ContentType!="image/jpeg")return Results.BadRequest();
+  var size=c.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();if(size!=null&&!size.IsReadOnly)size.MaxRequestBodySize=MediaSync.MaxBytes;
+  using var buffer=new MemoryStream((int)allowed.Bytes);await c.Request.Body.CopyToAsync(buffer,c.RequestAborted);var data=buffer.ToArray();
+  if(data.LongLength!=allowed.Bytes||data[0]!=255||data[1]!=216||data[^2]!=255||data[^1]!=217||MediaSync.Digest(data)!=allowed.Sha256)return Results.BadRequest();
+  return store.Write<IResult>(d=>{
+   var r=Authenticate(d,c);if(r==null||!d.Orders.Any(o=>o.Id==id&&o.Room==r.Id&&o.State=="Completed"))return Denied();
+   var m=d.Media.Find(m=>m.OrderId==id);if(m==null||!m.Files.Contains(allowed))return Results.Conflict();
+   var path=MediaSync.Destination(root,id,key);Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+   var temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";try{File.WriteAllBytes(temp,data);File.Move(temp,path,true);}finally{if(File.Exists(temp))File.Delete(temp);}
+   if(!m.Uploaded.Contains(key))m.Uploaded.Add(key);return Results.Ok(true);
+  });
+ });
  app.MapGet("/api/admin/reports/export",(HttpContext c)=>!Admin(c)?Denied():Results.File(store.Read(MasterModules.RevenueCsv),"text/csv; charset=utf-8","deotis-revenue-demo.csv"));
  app.MapPost("/api/admin/rooms/{id}/intake",(string id,RoomIntake x,HttpContext c)=>{
   if(!Admin(c))return Denied();
@@ -552,6 +579,16 @@ if(!clientMode){
     }
    }catch(Exception e){Console.Error.WriteLine(e.Message);}finally{gate.Release();}
    await syncWake.WaitAsync(TimeSpan.FromSeconds(5),app.Lifetime.ApplicationStopping);
+  }
+ });
+ // Completed session media is retried independently of the capture/UI gate.
+ _=Task.Run(async()=>{
+  var stop=app.Lifetime.ApplicationStopping;var cursor=0;
+  while(!stop.IsCancellationRequested){
+   try{var d=store.Read(s=>s);var pending=d.CompletedSessions.Where(s=>!d.SyncedMediaOrders.Contains(s.OrderId)).ToArray();
+    if(d.Key!=""&&online&&pending.Length>0){var session=pending[cursor%pending.Length];cursor=(cursor+1)%1000000;if(await MediaSync.Send(d,session,root,stop))store.Write(s=>{if(!s.SyncedMediaOrders.Contains(session.OrderId))s.SyncedMediaOrders.Add(session.OrderId);return true;});}
+    await Task.Delay(2000,stop);
+   }catch(OperationCanceledException)when(stop.IsCancellationRequested){break;}catch(Exception e){Console.Error.WriteLine("Media sync: "+e.GetType().Name);await Task.Delay(2000,stop);}
   }
  });
  // Persistent Master -> Client invalidation stream. Device authentication and

@@ -96,6 +96,7 @@ public sealed class MasterData {
  public List<PaymentEvent> PaymentEvents {get;set;}=[];
  public List<DiscountRule> Discounts {get;set;}=[];
  public int BusinessRevision {get;set;}
+ public List<SessionMedia> Media {get;set;}=[];
  public List<SupportTicket> SupportTickets {get;set;}=[];
 }
 public sealed class ClientData {
@@ -115,6 +116,7 @@ public sealed class ClientData {
  public bool RetakeUsed {get;set;}
  public List<RetakeMapping> Retakes {get;set;}=[];
  public List<CompletedSession> CompletedSessions {get;set;}=[];
+ public List<string> SyncedMediaOrders {get;set;}=[];
  public List<CaptureNotice> PendingCaptureNotices {get;set;}=[];
  public string SupportId {get;set;}="";
  public string? SupportOrderId {get;set;}

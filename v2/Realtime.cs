@@ -40,7 +40,7 @@ public sealed class ChangePulse
   global=d.GlobalTheme?.Version,business=d.BusinessRevision,day=Operations.Day(DateTimeOffset.UtcNow),
   rooms=d.Rooms.Select(r=>new{r.Id,r.Name,r.Enabled,r.Accepting,r.SecureOnly,r.Key,r.State,r.ActiveOrderId,r.Captured,r.AppliedVersion,version=r.Theme.Version,online=Rules.Online(r)}),
   orders=d.Orders.Select(o=>new{o.Id,o.State,o.PaymentReference,o.PaymentMethod,o.Expires,o.PaidAt,o.CapturedAt,o.RetakeAt,o.CompletedAt,o.CancelledAt}),
-  payments=d.PaymentEvents.Count,
+  payments=d.PaymentEvents.Count,media=d.Media.Select(m=>new{m.OrderId,count=m.Uploaded.Count,expected=m.Files.Length}),
   tickets=d.SupportTickets.Select(t=>new{t.Id,t.State,t.Updated,count=t.Messages.Count})
  });
  public static string DeviceKey(MasterData d,Room r)=>JsonSerializer.Serialize(new{
